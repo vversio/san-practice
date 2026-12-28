@@ -1,0 +1,73 @@
+id: start-here
+title: Your first switch commands
+track: Start here
+difficulty: 1
+minutes: 10
+mode: guided
+goal: Type your first commands and follow the path from a server to its disk.
+consoles: [sw1]
+world:
+  switches:
+    - { id: sw1, name: SW1, domain: 1, wwn: "10:00:00:00:aa:00:01:0a", ports: 4, defaultZone: allaccess }
+  hosts:
+    - id: server01
+      name: server01
+      autoRescan: true
+      hbas: [{ wwpn: "10:00:00:00:c9:00:00:0a", port: sw1/0 }]
+  arrays:
+    - id: storage01
+      name: storage01
+      ports: [{ name: SPA0, wwpn: "50:00:00:00:aa:00:00:0a", port: sw1/3 }]
+      luns: [{ id: 0, name: disk01, sizeGb: 50, mappedTo: [server01] }]
+steps:
+  - title: Type your first command
+    text: |
+      A NAS has web pages for its settings. A SAN switch is often managed by typing instead.
+      The dark panel is a terminal: you type a command, press Enter, and the switch answers.
+
+      Select the dark panel, type `switchshow` and press Enter.
+      The lines at the top describe the switch itself.
+    checks:
+      - { type: answer, question: "What does the switchName line say?", expect: SW1, fail: "That is not the name. It is the first line of the answer, so scroll up if you cannot see it." }
+    hint: Type the word exactly, with no spaces inside it. You cannot break anything here.
+    solution:
+      - { on: sw1, run: switchshow }
+  - title: Read the port table
+    text: |
+      A port is a socket for a cable, like the network socket on the back of a NAS.
+      Below the first lines there is a table, with one row for each port.
+
+      Look at the State column. **Online** means a device is connected and talking.
+      **No_Module** means nothing is plugged in.
+    checks:
+      - { type: answer, question: "How many ports are Online?", expect: [2, two], fail: "Count again. Look only at the rows that say Online in the State column." }
+    hint: The table has four rows, for ports 0 to 3. Run `switchshow` again if it has scrolled away.
+    solution:
+      - { on: sw1, run: switchshow }
+  - title: Follow the path
+    text: |
+      The two devices are a server and a storage array. The Topology picture shows them.
+      A solid line runs from the server, through the switch, to the storage.
+
+      The storage offers one LUN. The server sees it as its own disk, not as a shared folder.
+      This switch lets every device talk. Real ones are stricter, as the next labs show.
+    checks:
+      - { type: answer, question: "What is the name of the LUN that server01 can use?", expect: disk01, fail: "That is not the LUN. Read the line under the picture that starts with server01." }
+    hint: Under the picture, each path is written as "server to LUN through a storage port".
+    solution: []
+  - title: Find a command you do not know
+    text: |
+      Nobody remembers every command, so learn how to look them up.
+      Run `help` to list the ones this lab knows.
+
+      Two keys save typing. The Up arrow brings back your last command.
+      Tab finishes a command name for you.
+    checks:
+      - { type: answer, question: "Which command shows the devices logged in to the switch?", expect: nsshow, fail: "Not that one. Read the description beside each command in the list." }
+    hint: Look for the words "logged in" in the list.
+    solution:
+      - { on: sw1, run: help }
+learned:
+  - A SAN gives a server its own disk, called a LUN, instead of a shared folder.
+  - The path runs from the server, through the switch, to the storage.
+  - You manage a switch by typing a command and reading its answer.

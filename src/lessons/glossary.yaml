@@ -1,0 +1,47 @@
+# Words the labs explain when you select them. The longest match wins, and a plural "s" or "es" also matches.
+- words: [NAS]
+  meaning: Network attached storage. A box of disks that shares folders over an ordinary network.
+- words: [SAN, storage area network]
+  meaning: Storage area network. A network that gives servers disks, instead of shared folders.
+- words: [LUN]
+  meaning: A piece of an array's space that a host sees as one disk.
+- words: [host]
+  meaning: A server that uses storage.
+- words: [HBA]
+  meaning: Host bus adapter. The card in a server that connects it to the SAN, like a network card.
+- words: [storage array, array]
+  meaning: A cabinet of disks with its own controllers. It offers LUNs to hosts.
+- words: [fabric]
+  meaning: One SAN switch, or several joined together, working as one network.
+- words: [switch]
+  meaning: The box in the middle. Cables from hosts and storage meet here, and it decides who may talk.
+- words: [port]
+  meaning: A socket for one cable, on a switch, a host or an array.
+- words: [WWPN]
+  meaning: World Wide Port Name. The permanent 8-byte name of one port, like a serial number.
+- words: [WWNN]
+  meaning: World Wide Node Name. The permanent name of a whole device, which may have several ports.
+- words: [domain ID]
+  meaning: The number of one switch in a fabric. No two switches in a fabric share it.
+- words: [name server]
+  meaning: The switch's list of devices that are connected and logged in now.
+- words: [transceiver]
+  meaning: The small plug-in part that turns a switch socket into a working port for a cable.
+- words: [alias]
+  meaning: A readable name that you give to a WWPN.
+- words: [zone, zoning]
+  meaning: A list of devices that the switch allows to talk to each other.
+- words: [config, configuration]
+  meaning: A set of zones. A switch enforces one config at a time.
+- words: [map, mapping, mapped]
+  meaning: A setting on the array that says which host may use which LUN.
+- words: [rescan]
+  meaning: When a host looks again for new disks.
+- words: [Fibre Channel]
+  meaning: A fast kind of network made for storage, with its own switches and cards.
+- words: [iSCSI]
+  meaning: A way to offer LUNs over an ordinary Ethernet network.
+- words: [topology]
+  meaning: A picture of what is connected to what.
+- words: [terminal]
+  meaning: A window where you type commands and read the answers.

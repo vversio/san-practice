@@ -151,6 +151,25 @@ test("the divider moves with the arrow keys and the solution asks first", async 
   await expect(screen(page)).not.toContainText("alicreate"); // copying never runs a command
 });
 
+test("a beginner can read the lesson first and look up a word", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: /Your first switch commands/ }).click();
+  await page.getByRole("link", { name: "the lesson for this lab" }).click();
+  await expect(page.getByRole("heading", { name: "From NAS to SAN" })).toBeVisible();
+  await expect(page.getByRole("img", { name: /With a NAS/ })).toBeVisible();
+  await page.getByRole("link", { name: /^Go to the lab/ }).click();
+
+  const word = page.locator(".guide").getByRole("button", { name: "terminal", exact: true });
+  const meaning = page.getByText("A window where you type commands");
+  await expect(meaning).toBeHidden();
+  await word.focus();
+  await page.keyboard.press("Enter");
+  await expect(meaning).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(meaning).toBeHidden();
+  await expect(word).toBeFocused();
+});
+
 test("Lab 1 takes answers, and Enter checks them", async ({ page }) => {
   await page.goto("/lab/read-a-switch");
   const answer = page.getByLabel("What is the domain ID of this switch?");
@@ -280,6 +299,12 @@ for (const [width, height] of [[1440, 900], [1024, 768], [390, 844]] as const) {
       }
       await expect(page.getByRole("heading", { name: "Lab finished" })).toBeVisible();
       await shot("lab-finished");
+      await page.goto("/lab/start-here");
+      // The last word on the page is the one most likely to push its meaning off the screen.
+      await page.locator(".guide .term").last().click();
+      const box = (await page.locator(".meaning:popover-open").boundingBox())!;
+      expect(box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= height).toBe(true);
+      await shot("start-guide");
       await page.goto("/lab/read-a-switch");
       await expect(page.locator(".xterm-rows")).toBeAttached();
       await showLab();
@@ -287,7 +312,7 @@ for (const [width, height] of [[1440, 900], [1024, 768], [390, 844]] as const) {
       await shot("lab1-topology");
       await page.goto("/");
       await shot("catalog");
-      await page.goto("/lesson/first-zone");
+      await page.goto("/lesson/start-here");
       await expect(page.getByRole("heading", { name: "Quiz" })).toBeVisible();
       await shot("lesson");
     });

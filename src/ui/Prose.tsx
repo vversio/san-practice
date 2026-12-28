@@ -1,5 +1,6 @@
 import { useState } from "react";
 import Markdown from "react-markdown";
+import { markTerms, Term } from "./terms";
 
 /** Copies text. It never runs a command. */
 export function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) {
@@ -20,11 +21,13 @@ export function Prose({ text, copy = false }: { text: string; copy?: boolean }) 
   return (
     <div className="prose">
       <Markdown
-        components={
-          copy
-            ? { code: ({ children }) => <span className="code"><code>{children}</code><CopyButton text={String(children)} /></span> }
-            : {}
-        }
+        rehypePlugins={[markTerms]}
+        components={{
+          dfn: ({ title, children }) => <Term meaning={title!}>{children}</Term>,
+          ...(copy && {
+            code: ({ children }) => <span className="code"><code>{children}</code><CopyButton text={String(children)} /></span>,
+          }),
+        }}
       >
         {text}
       </Markdown>

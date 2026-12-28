@@ -100,6 +100,12 @@ main { flex: 1; min-height: 0; }
 .code .copy, .command .copy { flex: none; padding: 0 6px; border: 0; border-left: 1px solid var(--line); border-radius: 0 5px 5px 0; background: none; color: var(--muted); }
 .code .copy { min-width: 58px; line-height: 22px; }
 .copy:hover { color: var(--text); }
+.term { padding: 0; border: 0; border-bottom: 1px dotted var(--muted); border-radius: 0; background: none; font: inherit; color: inherit; cursor: help; }
+.term:hover:not(:disabled) { border-bottom-style: solid; background: none; }
+.meaning { position: fixed; inset: auto; width: max-content; max-width: 280px; margin: 0; padding: 8px 12px; border: 1px solid var(--muted); border-radius: 6px; background: var(--bg); color: var(--text); font-weight: 400; }
+.reading figure { margin: 24px 0 0; max-height: none; border: 0; overflow: visible; }
+.reading figure svg { display: block; width: 100%; max-width: 560px; }
+figcaption { margin-top: 8px; color: var(--muted); }
 fieldset { margin: 16px 0; padding: 12px 16px; border: 1px solid var(--line); border-radius: 6px; }
 fieldset label { display: block; padding: 4px 0; }
 fieldset p { min-height: 24px; margin: 8px 0 0; }
@@ -121,6 +127,7 @@ legend { padding: 0 4px; font-weight: 600; }
 .markers .passed { border-color: var(--ok); color: var(--ok); border-width: 2px; line-height: 24px; }
 .markers [aria-current] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
 .guide .prose { margin-top: 12px; }
+.read-first { margin: 0 0 16px; padding: 8px 12px; border-radius: 6px; background: var(--surface); }
 .answer { display: block; margin: 16px 0; font-weight: 600; }
 .answer input { display: block; width: 100%; max-width: 320px; margin-top: 4px; padding: 7px 8px; border: 1px solid var(--muted); border-radius: 6px; background: var(--bg); color: var(--text); font: 14px/1.5 var(--mono); }
 details { border-top: 1px solid var(--line); padding: 8px 0; }

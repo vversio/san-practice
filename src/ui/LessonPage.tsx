@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import { labs } from "../labs";
 import type { Lab } from "../labs/load";
+import { PathPicture } from "./PathPicture";
 import { Prose } from "./Prose";
 import { Link } from "./router";
 
 interface Lesson {
   title: string;
   body: string;
+  picture?: boolean; // show the NAS and SAN picture first
   quiz: { question: string; options: string[]; answer: string; why: string }[];
   links: { title: string; url: string }[];
 }
@@ -44,6 +46,7 @@ export default function LessonPage({ lab }: { lab: Lab }) {
   return (
     <article className="page reading">
       <h1>{lesson.title}</h1>
+      {lesson.picture && <PathPicture />}
       <Prose text={lesson.body} />
       <h2>Quiz</h2>
       {lesson.quiz.map((q) => <Question key={q.question} {...q} />)}

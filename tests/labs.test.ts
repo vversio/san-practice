@@ -3,6 +3,7 @@ import { fosCli } from "../src/cli/fos";
 import { Shell } from "../src/cli/shell";
 import { runCheck } from "../src/engine/checks";
 import { labs } from "../src/labs";
+import { markTerms } from "../src/ui/terms";
 import { parseLab, type Lab, type RawLab } from "../src/labs/load";
 
 const words = (text: string) => text.split(/\s+/).filter(Boolean).length;
@@ -11,7 +12,7 @@ const lessons = import.meta.glob<{ body: string; quiz: { options: string[]; answ
 );
 
 test("labs load in learning order", () => {
-  expect(labs.map((l) => l.id)).toEqual(["read-a-switch", "first-zone"]);
+  expect(labs.map((l) => l.id)).toEqual(["start-here", "read-a-switch", "first-zone"]);
 });
 
 describe.each(labs.map((lab) => [lab.id, lab] as const))("lab %s", (id, lab: Lab) => {
@@ -50,8 +51,22 @@ describe.each(labs.map((lab) => [lab.id, lab] as const))("lab %s", (id, lab: Lab
   });
 });
 
+test("glossary words get a meaning once, but not inside code or headings", () => {
+  const text = (value: string) => ({ type: "text", value });
+  const tree = {
+    type: "root",
+    children: [
+      { type: "element", tagName: "h2", children: [text("Zones")] },
+      { type: "element", tagName: "p", children: [text("Two zones, one zone, a WWPN and a sandwich. "), { type: "element", tagName: "code", children: [text("alias")] }] },
+    ],
+  };
+  markTerms()(tree);
+  const marked = JSON.stringify(tree).match(/"tagName":"dfn".*?"value":"(.*?)"/g)!.map((m) => /"value":"(.*?)"$/.exec(m)![1]);
+  expect(marked).toEqual(["zones", "WWPN"]);
+});
+
 test("the loader rejects a lab nobody could finish", () => {
-  const raw = structuredClone(labs[1]!) as unknown as RawLab;
+  const raw = structuredClone(labs.find((l) => l.id === "first-zone")!) as unknown as RawLab;
   const world = {
     switches: [{ id: "fab-a", name: "SWA", domain: 1, wwn: "10:00:00:00:aa:00:01:00", ports: 2, defaultZone: "noaccess" as const }],
     hosts: [{ id: "h", name: "h", autoRescan: true, hbas: [{ wwpn: "00:50:56:00:00:01", port: "fab-a/9" }] }],

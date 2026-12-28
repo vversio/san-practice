@@ -90,6 +90,11 @@ export default function LabPage({ lab }: { lab: Lab }) {
           <Summary lab={lab} commands={session.commands} heading={heading} />
         ) : (
           <div key={at}>
+            {at === 0 && (
+              <p className="read-first">
+                <strong>Read this first:</strong> <Link href={`/lesson/${lab.id}`}>the lesson for this lab</Link>, about 3 minutes.
+              </p>
+            )}
             <h2 ref={heading} tabIndex={-1}>{step.title}</h2>
             <Prose text={step.text} copy />
             {step.checks.map((check, i) =>
