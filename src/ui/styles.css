@@ -166,6 +166,9 @@ summary { cursor: pointer; padding: 4px 0; font-weight: 600; }
 .panel th:first-child { width: 36%; }
 .panel td:last-child:not([colspan]), .panel thead td { width: 1px; padding-right: 0; }
 .panel fieldset { overflow-wrap: anywhere; }
+.panel h3 { margin: 8px 0 4px; font-size: 14px; }
+.panel pre { margin: 0; padding: 8px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; font: 14px/1.5 var(--mono); tab-size: 4; }
+.log-file { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 8px; }
 .key-help { margin: 0; padding: 4px 12px; color: var(--muted); font-size: 14px; }
 
 .topology { flex: none; max-height: 50%; overflow-y: auto; border-top: 1px solid var(--line); }

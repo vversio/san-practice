@@ -8,13 +8,13 @@ export interface PathResult {
   blockedBy: Block; // the first thing that blocks the path, null when it works
 }
 
-/** The switch a cable leads to, or null when there is no cable or the port is disabled. */
+/** The switch a cable leads to, or null when there is no cable the port is disabled, or no light arrives. */
 function linkedSwitch(world: World, port: string | null): Switch | null {
   if (port === null) return null;
   const slash = port.lastIndexOf("/");
   const sw = world.switches.find((s) => s.id === port.slice(0, slash));
   const index = Number(port.slice(slash + 1));
-  return sw?.ports.some((p) => p.index === index && p.enabled) ? sw : null;
+  return sw?.ports.some((p) => p.index === index && p.enabled && !p.dark) ? sw : null;
 }
 
 function zonedTogether(sw: Switch, a: Wwn, b: Wwn): boolean {

@@ -1,5 +1,6 @@
 import { describe, runCheck } from "../engine/checks";
 import type { World } from "../engine/model";
+import { emptyLogs, type Logs } from "../engine/log";
 import { emptyPlan, PARTS, type Plan } from "../engine/plan";
 import type { Lab } from "../labs/load";
 
@@ -18,12 +19,16 @@ export interface Session {
   answers: Record<string, string>; // key is "step/check"
   commands: { on: string; run: string }[]; // also what was done on the Array tab, in words
   plan: Plan; // the planning sheet
+  logs: Logs;
+  recording: keyof Logs | null;
+  reached: number; // the furthest step so far, so an event happens only once
   finished: boolean; // the summary is showing
   done: boolean; // finished at least once, survives a reset
 }
 
 export type Action =
-  | { type: "ran"; on: string; run: string | null; world: World } // run is null for an answer to a question
+  | { type: "ran"; on: string; run: string | null; world: World; shown?: string } // run is null for an answer to a question
+  | { type: "record"; file: keyof Logs | null }
   | { type: "answer"; key: string; value: string }
   | { type: "plan"; plan: Plan }
   | { type: "check" }
@@ -41,6 +46,9 @@ export function newSession(lab: Lab): Session {
     answers: {},
     commands: [],
     plan: emptyPlan(),
+    logs: emptyLogs,
+    recording: null,
+    reached: 0,
     finished: false,
     done: false,
   };
@@ -51,6 +59,15 @@ export const answerKey = (step: number, check: number): string => `${step}/${che
 export const isStarted = (s: Session): boolean =>
   s.commands.length > 0 || s.results.length > 0 || Object.keys(s.answers).length > 0 || PARTS.some((p) => s.plan[p].some((r) => r.name || r.members)) || s.passed.includes(true);
 
+/** The first time a step is reached. What others did in the meantime also ends any recording. */
+function arrive(lab: Lab, s: Session): Partial<Session> {
+  const event = lab.steps[s.step + 1]!.event;
+  return { reached: s.step + 1, ...(event && { world: event, recording: null }) };
+}
+
+/** True once an event has changed the switch, so the log from before it cannot be made again. */
+export const isAfterEvent = (lab: Lab, s: Session): boolean => lab.steps.slice(0, s.reached + 1).some((step) => step.event);
+
 export const reducer = (lab: Lab) => (s: Session, action: Action): Session => {
   switch (action.type) {
     case "ran":
@@ -58,6 +75,14 @@ export const reducer = (lab: Lab) => (s: Session, action: Action): Session => {
         ...s,
         world: action.world,
         commands: action.run === null ? s.commands : [...s.commands, { on: action.on, run: action.run }],
+        logs: s.recording && action.shown ? { ...s.logs, [s.recording]: s.logs[s.recording] + action.shown } : s.logs,
+      };
+    case "record":
+      // A new recording starts empty, so a step that was passed with the old one has to be checked again.
+      return {
+        ...s,
+        recording: action.file,
+        ...(action.file && { logs: { ...s.logs, [action.file]: "" }, passed: s.passed.with(s.step, false), results: [] }),
       };
     case "answer":
       return { ...s, answers: { ...s.answers, [action.key]: action.value } };
@@ -65,7 +90,7 @@ export const reducer = (lab: Lab) => (s: Session, action: Action): Session => {
       return { ...s, plan: action.plan };
     case "check": {
       const results = lab.steps[s.step]!.checks.map((check, i) => {
-        const ok = runCheck(s.world, check, s.answers[answerKey(s.step, i)], s.plan);
+        const ok = runCheck(s.world, check, s.answers[answerKey(s.step, i)], s.plan, s.logs);
         return { ok, text: ok ? describe(check) : check.fail };
       });
       const ok = results.every((r) => r.ok);
@@ -81,7 +106,7 @@ export const reducer = (lab: Lab) => (s: Session, action: Action): Session => {
     case "next":
       if (!s.passed[s.step]) return s;
       if (s.step === lab.steps.length - 1) return { ...s, finished: true, done: true, results: [] };
-      return { ...s, step: s.step + 1, results: [] };
+      return { ...s, step: s.step + 1, results: [], ...(s.step === s.reached && arrive(lab, s)) };
     case "reset":
       return { ...newSession(lab), done: s.done };
   }
@@ -94,7 +119,7 @@ interface Stored {
 }
 
 const key = (lab: Lab): string => `san-lab/${lab.id}`;
-const fingerprint = (lab: Lab): string => JSON.stringify([lab.world, lab.steps.map((s) => s.checks)]);
+const fingerprint = (lab: Lab): string => JSON.stringify([lab.world, lab.steps.map((s) => (s.event ? [s.checks, s.event] : s.checks))]);
 
 function read(lab: Lab): Stored | null {
   try {

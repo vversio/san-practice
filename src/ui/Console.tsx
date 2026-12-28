@@ -12,7 +12,7 @@ interface Props {
   hidden: boolean;
   world: RefObject<World>; // always the newest world, also between two lines of one paste
   history: string[];
-  onRun(run: string | null, world: World): void;
+  onRun(run: string | null, world: World, shown: string): void; // shown is what a session log would keep
   onLeave(): void;
 }
 
@@ -37,11 +37,13 @@ export function Console({ id, cli, hidden, world, history, onRun, onLeave }: Pro
     const editor = new LineEditor({
       columns: () => term.cols,
       prompt: () => shell.prompt(world.current),
+      secret: () => shell.secret,
       submit(line) {
+        const typed = shell.prompt(world.current) + (shell.secret ? "" : line);
         const command = shell.asking || line.trim() === "" ? null : line.trim();
         const result = shell.run(world.current, line);
         world.current = result.world;
-        latest.current.onRun(command, result.world);
+        latest.current.onRun(command, result.world, `${typed}\n${result.output && `${result.output}\n`}`);
         return result.output;
       },
       previous: () => shell.previous(),

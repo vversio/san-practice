@@ -3,7 +3,7 @@ import type { World } from "../engine/model";
 import { loginsOn, tracePaths, type Block } from "../engine/paths";
 
 const WORDS: Record<NonNullable<Block> | "ok", { short: string; long: string }> = {
-  link: { short: "Blocked: no link", long: "One end has no cable, or its switch port is disabled." },
+  link: { short: "Blocked: no link", long: "One end has no cable, its switch port is disabled, or no light arrives from the device." },
   fabric: { short: "Blocked: different fabrics", long: "The two ends are on different switches that are not connected to each other." },
   zone: { short: "Blocked: not in the same active zone", long: "No zone in the active config holds both WWPNs, so the switch keeps the two devices apart." },
   mapping: { short: "Blocked: LUN not mapped", long: "The host can reach the array, but the array does not offer this LUN to it." },

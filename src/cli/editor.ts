@@ -1,6 +1,7 @@
 export interface EditorHost {
   columns(): number;
   prompt(): string;
+  secret?(): boolean; // a password is being typed, so show nothing
   submit(line: string): string; // runs the line, returns its output
   previous(): string;
   next(): string;
@@ -27,12 +28,13 @@ export class LineEditor {
   draw(): string {
     const columns = this.host.columns();
     const prompt = this.host.prompt();
-    const end = prompt.length + this.line.length;
-    const at = prompt.length + this.cursor;
+    const shown = this.host.secret?.() ? "" : this.line;
+    const end = prompt.length + shown.length;
+    const at = this.position();
     const up = Math.floor(end / columns) - Math.floor(at / columns);
     const right = at % columns;
     return (
-      prompt + this.line + (end % columns === 0 ? "\r\n" : "") + (up ? `\x1b[${up}A` : "") + "\r" + (right ? `\x1b[${right}C` : "")
+      prompt + shown + (end % columns === 0 ? "\r\n" : "") + (up ? `\x1b[${up}A` : "") + "\r" + (right ? `\x1b[${right}C` : "")
     );
   }
 
@@ -56,7 +58,7 @@ export class LineEditor {
   }
 
   private position(): number {
-    return this.host.prompt().length + this.cursor;
+    return this.host.prompt().length + (this.host.secret?.() ? 0 : this.cursor);
   }
 
   private insert(text: string): string {
@@ -66,6 +68,7 @@ export class LineEditor {
     // The usual case. Writing only the new text lets a screen reader say one letter, not the whole line.
     this.line += text;
     this.cursor += text.length;
+    if (this.host.secret?.()) return "";
     return text + (this.position() % this.host.columns() === 0 ? "\r\n" : "");
   }
 

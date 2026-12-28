@@ -49,3 +49,11 @@
   meaning: Software on a server that joins several paths to one LUN, so one path can fail without harm.
 - words: [virtual volume]
   meaning: The name that HPE 3PAR and Primera use for a LUN.
+- words: [WWN]
+  meaning: World Wide Name, an 8-byte number that identifies one Fibre Channel device or port.
+- words: [frame, frames]
+  meaning: One packet of data on a Fibre Channel network.
+- words: [counter, counters]
+  meaning: A number the switch keeps for each port. It goes up each time something happens there.
+- words: [migration]
+  meaning: Moving from old equipment to new, without losing data or connections.

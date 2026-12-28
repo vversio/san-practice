@@ -18,11 +18,19 @@ No text is copied beyond the short prompts and labels a simulator needs.
 | `cfgenable`, `cfgsave` | Questions and success messages match |
 | `cfgshow`, `alishow`, `zoneshow`, `nsshow` | Same fields and order. Exact spacing is not certain |
 | Name and member rules | Match |
-| `switchshow` | **Not confirmed.** The manual shows older columns (`Area Slot Port Media Speed State`) and no `zoning` line. The layout here follows the build prompt |
+| `switchshow` | The manual shows older columns. The header labels, the columns and the `No_Light`, `No_Module` and `Disabled` rows agree with a summary of a newer reference, 53-1002746-01. Spacing is not certain |
+| `portshow` | Fields and their order come from this manual. Several fields are left out |
+| `portenable`, `portdisable`, `portstatsclear` | Print nothing in the examples |
+
+Newer sources, for commands that have changed since:
+
+- `porterrshow`: column names and order from two NetApp Knowledge Base articles on this command. Columns are set closer together here so the table fits.
+- `configupload`: questions from a Fabric OS administrator's guide, 53-1001763-02. The `sftp` choice comes from the 8.0.1 reference, seen only in a search result.
+- Advice on reading and clearing counters: the same NetApp articles.
 
 Not confirmed by any source we could open:
 
-- The `switchshow` port states for an empty or a disabled port, and the switch type `71.2`.
+- The switch type `71.2`, the `No_Sync` state of a disabled port, and the numbers before `No_Module`, `No_Light` and `No_Sync` in `portshow`.
 - The `no configuration defined` line, and the `rbash: ...: command not found` error.
 - Node names in `nsshow`. The lab model has none, so they are derived from the port name.
 
@@ -33,6 +41,6 @@ Host commands:
 - `lsblk` and the `-bash: ...: command not found` error: **not confirmed**, no example could be opened. A LUN with one path still gets a multipath name, which is how the SUSE storage guide describes the `greedy` setting.
 - Vendor and model names, disk sizes of the server and WWIDs are invented.
 
-Newer Fabric OS references (7.x to 9.x) could not be opened. Newer versions also allow more characters in names.
+Complete Fabric OS references for 7.x to 9.x could not be opened, only single pages. Newer versions also allow more characters in names.
 
 Messages that start with `lab:` are written for this simulator. A real switch words them differently.

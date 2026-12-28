@@ -1,3 +1,5 @@
+import type { Counts } from "./ports";
+
 export type Wwn = string; // lowercase, exactly 8 bytes: "10:00:00:00:c9:00:00:01"
 
 export interface Zoning {
@@ -12,7 +14,15 @@ export interface Switch {
   domain: number;
   wwn: Wwn;
   defaultZone: "noaccess" | "allaccess"; // always set by the lab file
-  ports: { index: number; enabled: boolean }[];
+  ports: {
+    index: number;
+    enabled: boolean;
+    name?: string; // the label an administrator gave it
+    dark?: boolean; // a cable is in, but no light arrives from the other end
+    counts?: Counts; // since they were last cleared
+    growth?: Counts; // what each further look adds
+  }[];
+  backup?: string; // the file its configuration was last uploaded to
   working: Zoning; // edits not yet saved
   saved: Zoning; // the defined configuration
   effective: null | { name: string; zones: Record<string, Wwn[]> };

@@ -2,13 +2,14 @@ import { useEffect, useReducer, useRef, useState, type CSSProperties, type Keybo
 import { fosCli } from "../cli/fos";
 import { hostCli } from "../cli/host";
 import { labs } from "../labs";
-import { PLAN, type Action, type Lab } from "../labs/load";
+import { LOG, PLAN, type Action, type Lab } from "../labs/load";
 import { ArrayPanel } from "./ArrayPanel";
 import { Console } from "./Console";
+import { LogPanel } from "./LogPanel";
 import { PlanSheet } from "./PlanSheet";
 import { CopyButton, Prose } from "./Prose";
 import { Link } from "./router";
-import { answerKey, loadSession, reducer, saveSession } from "./session";
+import { answerKey, isAfterEvent, loadSession, reducer, saveSession } from "./session";
 import { Tabs } from "./Tabs";
 import { Topology } from "./Topology";
 
@@ -33,10 +34,13 @@ export default function LabPage({ lab }: { lab: Lab }) {
   const { step: at, finished, results } = session;
   const step = lab.steps[at]!;
   const device = (id: string) =>
-    [...lab.world.switches, ...lab.world.hosts, ...lab.world.arrays].find((d) => d.id === id)?.name ?? "Plan";
+    [...lab.world.switches, ...lab.world.hosts, ...lab.world.arrays].find((d) => d.id === id)?.name ?? (id === LOG ? "PuTTY log" : "Plan");
   const isArray = (id: string) => lab.world.arrays.some((a) => a.id === id);
   const isLast = at === lab.steps.length - 1;
   const position = `Step ${at + 1} of ${lab.steps.length}`;
+
+  // An event changes the world from outside the consoles.
+  useEffect(() => { world.current = session.world; }, [session.reached]);
 
   // Start reading the new step from its title.
   const shown = useRef(`${at} ${finished}`);
@@ -162,6 +166,11 @@ export default function LabPage({ lab }: { lab: Lab }) {
         />
         {lab.consoles.map((id) => id === PLAN ? (
           <PlanSheet key={id} id={id} hidden={id !== consoleId} plan={session.plan} onChange={(plan) => dispatch({ type: "plan", plan })} />
+        ) : id === LOG ? (
+          <LogPanel
+            key={id} id={id} hidden={id !== consoleId} logs={session.logs} recording={session.recording}
+            locked={isAfterEvent(lab, session)} onRecord={(file) => dispatch({ type: "record", file })}
+          />
         ) : isArray(id) ? (
           <ArrayPanel
             key={`${id} ${round}`} id={id} hidden={id !== consoleId} world={session.world}
@@ -175,11 +184,13 @@ export default function LabPage({ lab }: { lab: Lab }) {
             key={`${id} ${round}`} id={id} hidden={id !== consoleId} world={world}
             cli={lab.world.hosts.some((h) => h.id === id) ? hostCli : fosCli}
             history={session.commands.filter((c) => c.on === id).map((c) => c.run)}
-            onRun={(run, next) => dispatch({ type: "ran", on: id, run, world: next })}
+            onRun={(run, next, shown) => dispatch({ type: "ran", on: id, run, world: next, shown })}
             onLeave={toGuide}
           />
         ))}
-        <p className="key-help" hidden={consoleId === PLAN || isArray(consoleId)}>Press Ctrl+Shift+Left to go from the terminal back to the guide.</p>
+        <p className="key-help" hidden={[PLAN, LOG].includes(consoleId) || isArray(consoleId)}>
+          {session.recording && <strong>Recording to {session.recording}.log. </strong>}
+          Press Ctrl+Shift+Left to go from the terminal back to the guide.</p>
         <section className="topology" aria-label="Topology">
           <header>
             <h2>Topology</h2>
@@ -228,6 +239,8 @@ function Solution({ step, allowed }: { step: Lab["steps"][number]; allowed: bool
 }
 
 function SolutionStep({ action }: { action: Action }) {
+  if ("record" in action) return <p>On the PuTTY log tab, {action.record ? `start recording ${action.record}.log` : "stop recording"}.</p>;
+  if ("run" in action && !action.run) return <p>Press Enter to accept the suggestion.</p>;
   if ("run" in action) return <div className="command"><code>{action.run}</code><CopyButton text={action.run} /></div>;
   if ("createLun" in action) return <p>Create a LUN named <code>{action.createLun.name}</code> with a size of {action.createLun.sizeGb} GB.</p>;
   if ("mapLun" in action) return <p>Map <code>{action.mapLun.lun}</code> to <code>{action.mapLun.host}</code>.</p>;

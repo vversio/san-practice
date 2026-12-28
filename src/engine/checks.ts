@@ -1,6 +1,7 @@
 import type { Switch, World } from "./model";
 import { tracePaths } from "./paths";
 import { emptyPlan, planMembers, planProblems, type Part, type Plan } from "./plan";
+import { emptyLogs, type Logs } from "./log";
 import { hasUnsavedEdits } from "./zoning";
 
 export type Check = { fail: string } & (
@@ -13,6 +14,8 @@ export type Check = { fail: string } & (
   | { type: "lunMapped"; lun: string; host: string }
   | { type: "portEnabled"; switch: string; port: number }
   | { type: "plan"; part: Part; expect: Record<string, string[]> } // these rows are in the sheet, and nothing in this part is wrong
+  | { type: "backup"; switch: string } // its configuration was uploaded to a server
+  | { type: "log"; file: keyof Logs; includes: string[] } // the recorded output has all of this
   | { type: "answer"; question: string; expect: string[] } // any one of these
 );
 
@@ -21,8 +24,8 @@ const sameSet = (a: string[], b: string[]): boolean =>
 
 const plain = (text: string): string => text.trim().toLowerCase().replace(/\s+/g, " ");
 
-/** Grades the resulting state, never the commands that led to it. Only "answer" and "plan" checks use the last two. */
-export function runCheck(world: World, check: Check, answer = "", plan: Plan = emptyPlan()): boolean {
+/** Grades the resulting state, never the commands that led to it. Only "answer", "plan" and "log" checks use the last three. */
+export function runCheck(world: World, check: Check, answer = "", plan: Plan = emptyPlan(), logs: Logs = emptyLogs): boolean {
   const onSwitch = (test: (sw: Switch) => boolean): boolean =>
     "switch" in check && world.switches.some((s) => s.id === check.switch && test(s));
 
@@ -50,6 +53,10 @@ export function runCheck(world: World, check: Check, answer = "", plan: Plan = e
           plan[check.part].some((r) => r.name.trim() === name && sameSet(planMembers(r).map(plain), members.map(plain))),
         )
       );
+    case "backup":
+      return onSwitch((s) => s.backup !== undefined);
+    case "log":
+      return check.includes.every((text) => logs[check.file].includes(text));
     case "answer":
       return check.expect.some((e) => plain(e) === plain(answer));
   }
@@ -76,6 +83,10 @@ export function describe(check: Check): string {
       return `Port ${check.port} is enabled.`;
     case "plan":
       return `The planned ${check.part} are right.`;
+    case "backup":
+      return "The switch configuration is saved on a server.";
+    case "log":
+      return `The ${check.file} log has everything it needs.`;
     case "answer":
       return `Correct: ${check.expect[0]}.`;
   }

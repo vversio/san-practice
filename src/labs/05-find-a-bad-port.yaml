@@ -1,0 +1,114 @@
+id: find-a-bad-port
+title: Find the port with a problem
+track: Everyday checks
+difficulty: 1
+minutes: 20
+mode: guided
+goal: Tell which ports on SWA are healthy, which is dead, and which one is going bad.
+consoles: [fab-a]
+world:
+  switches:
+    - id: fab-a
+      name: SWA
+      domain: 6
+      wwn: "10:00:00:00:aa:00:06:00"
+      ports: 8
+      defaultZone: noaccess
+      portDetails:
+        0: { name: esx01 }
+        1: { name: db01, counts: { tx: 5200000, rx: 4700000, encIn: 96, crcErr: 214, encOut: 1240 }, growth: { encIn: 2, crcErr: 4, encOut: 37 } }
+        2: { name: web01, counts: { tx: 6100000, rx: 5900000, crcErr: 52, encOut: 880, linkFail: 1, lossSync: 3, lossSig: 3 } }
+        3: { name: backup01, dark: true, counts: { lossSync: 1, lossSig: 1 } }
+        4: { name: array01 }
+      zoning:
+        aliases:
+          esx01_hba0: ["10:00:00:00:c9:00:06:01"]
+          db01_hba0: ["10:00:00:00:c9:00:06:02"]
+          web01_hba0: ["10:00:00:00:c9:00:06:03"]
+          backup01_hba0: ["10:00:00:00:c9:00:06:04"]
+          array01_spa0: ["50:00:00:00:aa:00:06:01"]
+        zones:
+          z_esx01_array01: [esx01_hba0, array01_spa0]
+          z_db01_array01: [db01_hba0, array01_spa0]
+          z_web01_array01: [web01_hba0, array01_spa0]
+          z_backup01_array01: [backup01_hba0, array01_spa0]
+        configs: { PROD_A: [z_esx01_array01, z_db01_array01, z_web01_array01, z_backup01_array01] }
+      effective: PROD_A
+  hosts:
+    - { id: esx01, name: esx01, autoRescan: true, hbas: [{ wwpn: "10:00:00:00:c9:00:06:01", port: fab-a/0 }] }
+    - { id: db01, name: db01, autoRescan: true, hbas: [{ wwpn: "10:00:00:00:c9:00:06:02", port: fab-a/1 }] }
+    - { id: web01, name: web01, autoRescan: true, hbas: [{ wwpn: "10:00:00:00:c9:00:06:03", port: fab-a/2 }] }
+    - { id: backup01, name: backup01, autoRescan: true, hbas: [{ wwpn: "10:00:00:00:c9:00:06:04", port: fab-a/3 }] }
+  arrays:
+    - id: array01
+      name: array01
+      ports: [{ name: SPA0, wwpn: "50:00:00:00:aa:00:06:01", port: fab-a/4 }]
+      luns: [{ id: 0, name: data01, sizeGb: 100, mappedTo: [esx01, db01, web01, backup01] }]
+steps:
+  - title: Find the port with no light
+    text: |
+      Fibre cables carry light. A port with a cable but no light has a problem at the other end, or in the cable.
+
+      Run `switchshow` and read the State column:
+
+      - **Online**: working.
+      - **No_Module**: empty, which is normal.
+      - **No_Light**: something is plugged in, but no light arrives.
+    checks:
+      - { type: answer, question: "Which port number says No_Light?", expect: 3, fail: "Read the State column again. The port number is at the start of that row." }
+    hint: Look down the State column for the one word that is different from the rest.
+    solution:
+      - { on: fab-a, run: switchshow }
+  - title: Find out what should be there
+    text: |
+      A dead port shows no WWPN, so the switch cannot tell you what was connected.
+      A good administrator gives each port a name for this moment.
+
+      Run `portshow 3` to see everything about port 3, and read its first line.
+    checks:
+      - { type: answer, question: "What is the name of port 3?", expect: backup01, fail: "Look at the portName line for port 3." }
+    hint: The name is on the first line, after portName.
+    solution:
+      - { on: fab-a, run: portshow 3 }
+  - title: Look for errors on working ports
+    text: |
+      A port can be Online and still damage data on the way.
+
+      Run `porterrshow`. It has one row for each port. Look at **crc err**: it counts frames that arrived damaged.
+
+      The table is wide. If the rows wrap, drag the bar beside this guide to the left.
+    checks:
+      - { type: answer, question: "How many ports have a crc err above 0?", expect: [2, two], fail: "Check the crc err column in every row. It is the fourth number after the port." }
+    hint: The two header lines belong together, so read crc on the first line and err below it.
+    solution:
+      - { on: fab-a, run: porterrshow }
+  - title: Old errors or new ones?
+    text: |
+      The counters add up until somebody clears them. An error may be from a cable that was replaced last year.
+      So clear them, wait, and look again.
+
+      Run `portstatsclear 1` and `portstatsclear 2`. Then run `porterrshow` again.
+      In this lab, some traffic passes each time you run it.
+    checks:
+      - { type: answer, question: "Which port is still collecting crc errors?", expect: 1, fail: "Clear both ports first. Then only the port with a problem today counts up from 0." }
+    hint: A port whose crc err stays at 0 had its problem in the past.
+    solution:
+      - { on: fab-a, run: portstatsclear 1 }
+      - { on: fab-a, run: portstatsclear 2 }
+      - { on: fab-a, run: porterrshow }
+  - title: Say what is wrong, and where
+    text: |
+      Now you can report it: which port, which device, and what to check.
+
+      Run `portshow 1` to find the device. Then look at port 1 in the last table.
+      Both **crc err** and **enc out** go up. Together they point to the link itself: the cable or the transceiver.
+    checks:
+      - { type: answer, question: "Which server is on the bad port?", expect: db01, fail: "Read the portName line for port 1." }
+      - { type: answer, question: "What do you check first: the cable or the server?", expect: [cable, the cable], fail: "Think about what crc err and enc out have in common." }
+    hint: The errors happen on the way between the two devices, and not inside one of them.
+    solution:
+      - { on: fab-a, run: portshow 1 }
+learned:
+  - Online means a port has a link, not that the link is healthy.
+  - Clear the counters and look again, because old errors stay until you do.
+  - Name your ports, so a dead one still tells you what belongs there.

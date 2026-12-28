@@ -1,0 +1,152 @@
+id: before-and-after
+title: Check a switch after a migration
+track: Everyday checks
+difficulty: 2
+minutes: 30
+mode: guided
+goal: The new switch does everything the old one did, and you can prove it.
+consoles: [fab-a, log]
+world:
+  switches:
+    - id: fab-a
+      name: SWA
+      domain: 7
+      wwn: "10:00:00:00:aa:00:07:00"
+      ports: 8
+      defaultZone: noaccess
+      portDetails: { 0: { name: esx01 }, 1: { name: db01 }, 2: { name: web01 }, 4: { name: array01 } }
+      zoning:
+        aliases:
+          esx01_hba0: ["10:00:00:00:c9:00:07:01"]
+          db01_hba0: ["10:00:00:00:c9:00:07:02"]
+          web01_hba0: ["10:00:00:00:c9:00:07:03"]
+          array01_spa0: ["50:00:00:00:aa:00:07:01"]
+        zones:
+          z_esx01_array01: [esx01_hba0, array01_spa0]
+          z_db01_array01: [db01_hba0, array01_spa0]
+          z_web01_array01: [web01_hba0, array01_spa0]
+        configs: { PROD_A: [z_esx01_array01, z_db01_array01, z_web01_array01] }
+      effective: PROD_A
+  hosts:
+    - { id: esx01, name: esx01, autoRescan: true, hbas: [{ wwpn: "10:00:00:00:c9:00:07:01", port: fab-a/0 }] }
+    - { id: db01, name: db01, autoRescan: true, hbas: [{ wwpn: "10:00:00:00:c9:00:07:02", port: fab-a/1 }] }
+    - { id: web01, name: web01, autoRescan: true, hbas: [{ wwpn: "10:00:00:00:c9:00:07:03", port: fab-a/2 }] }
+  arrays:
+    - id: array01
+      name: array01
+      ports: [{ name: SPA0, wwpn: "50:00:00:00:aa:00:07:01", port: fab-a/4 }]
+      luns: [{ id: 0, name: data01, sizeGb: 100, mappedTo: [esx01, db01, web01] }]
+steps:
+  - title: Back up the configuration
+    text: |
+      Tonight, colleagues replace the old switch SWA with a new one. First, save its configuration to a server.
+
+      Run `configupload` and answer its questions. Use `sftp`, the server `backup01`, the user `labuser` and the file `SWA-before.txt`.
+      For the section, press Enter.
+
+      Type any made-up password. Nothing appears while you type, as on a real switch. Never use a real password here.
+    checks:
+      - { type: backup, switch: fab-a, fail: "The switch has not saved its configuration yet. Answer every question until it says that it is complete." }
+    hint: The text in square brackets is what you get when you only press Enter. If you go wrong, press Ctrl+C and start again.
+    solution:
+      - { on: fab-a, run: configupload }
+      - { on: fab-a, run: sftp }
+      - { on: fab-a, run: backup01 }
+      - { on: fab-a, run: labuser }
+      - { on: fab-a, run: SWA-before.txt }
+      - { on: fab-a, run: "" }
+      - { on: fab-a, run: anything }
+  - title: Record what the switch looks like now
+    text: |
+      The backup is for the switch to read. You also want something that you can read and compare.
+
+      Open the PuTTY log tab and start recording before.log.
+      On the SWA tab, run `switchshow` for the ports and `cfgshow` for the zoning. Then stop the recording.
+    checks:
+      - { type: log, file: before, includes: ["switchName:", "Effective configuration:"], fail: "before.log needs the output of both commands. Check that the recording was on while you ran them." }
+    hint: Below the terminal, the word Recording shows that it is on.
+    solution:
+      - { on: log, record: before }
+      - { on: fab-a, run: switchshow }
+      - { on: fab-a, run: cfgshow }
+      - { on: log, record: null }
+  - title: Compare after the migration
+    text: |
+      It is the next morning. The new switch is in place, with the same name and the same cables.
+      The team says that everything is fine. Check it.
+
+      Record after.log with the same two commands. Then read the comparison on the PuTTY log tab.
+      A different switchWwn is normal, because it is a different switch.
+    checks:
+      - { type: log, file: after, includes: ["switchName:", "Effective configuration:"], fail: "after.log needs the output of the same two commands as before.log." }
+      - { type: answer, question: "Which port was Online before, but is not now?", expect: 1, fail: "In the comparison, find a row that says Online in before.log only." }
+      - { type: answer, question: "Which zone is missing now?", expect: z_web01_array01, fail: "In the comparison, look for a zone name that is in before.log only." }
+    hint: Start with the list of lines that are only in before.log. Those are the things that got lost.
+    event:
+      switches:
+        - id: fab-a
+          name: SWA
+          domain: 7
+          wwn: "10:00:00:00:aa:00:07:ff"
+          ports: 8
+          disabledPorts: [1]
+          defaultZone: noaccess
+          portDetails: { 0: { name: esx01 }, 1: { name: db01 }, 2: { name: web01 }, 4: { name: array01 } }
+          zoning:
+            aliases:
+              esx01_hba0: ["10:00:00:00:c9:00:07:01"]
+              db01_hba0: ["10:00:00:00:c9:00:07:02"]
+              web01_hba0: ["10:00:00:00:c9:00:07:03"]
+              array01_spa0: ["50:00:00:00:aa:00:07:01"]
+            zones:
+              z_esx01_array01: [esx01_hba0, array01_spa0]
+              z_db01_array01: [db01_hba0, array01_spa0]
+            configs: { PROD_A: [z_esx01_array01, z_db01_array01] }
+          effective: PROD_A
+      hosts:
+        - { id: esx01, name: esx01, autoRescan: true, hbas: [{ wwpn: "10:00:00:00:c9:00:07:01", port: fab-a/0 }] }
+        - { id: db01, name: db01, autoRescan: true, hbas: [{ wwpn: "10:00:00:00:c9:00:07:02", port: fab-a/1 }] }
+        - { id: web01, name: web01, autoRescan: true, hbas: [{ wwpn: "10:00:00:00:c9:00:07:03", port: fab-a/2 }] }
+      arrays:
+        - id: array01
+          name: array01
+          ports: [{ name: SPA0, wwpn: "50:00:00:00:aa:00:07:01", port: fab-a/4 }]
+          luns: [{ id: 0, name: data01, sizeGb: 100, mappedTo: [esx01, db01, web01] }]
+    solution:
+      - { on: log, record: after }
+      - { on: fab-a, run: switchshow }
+      - { on: fab-a, run: cfgshow }
+      - { on: log, record: null }
+  - title: Turn the port back on
+    text: |
+      In the new `switchshow`, port 1 ends with **Disabled**. The cable is fine, but the port is switched off.
+      The port name tells you that this is db01.
+
+      Run `portenable 1`, then look at the port again.
+    checks:
+      - { type: portEnabled, switch: fab-a, port: 1, fail: "Port 1 on SWA is still switched off." }
+      - { type: hostSeesLun, host: db01, lun: data01, minPaths: 1, fail: "db01 cannot see data01 yet. Select its path under the topology to see why." }
+    hint: The command prints nothing when it works. Look at the State column to see the result.
+    solution:
+      - { on: fab-a, run: portenable 1 }
+      - { on: fab-a, run: switchshow }
+  - title: Bring back the lost zone
+    text: |
+      Someone typed the zoning into the new switch by hand and left out one zone, so web01 has no disk.
+
+      The members are in before.log: `web01_hba0` and `array01_spa0`.
+      Create the zone `z_web01_array01`, add it to `PROD_A`, and enable `PROD_A` again.
+    checks:
+      - { type: zone, switch: fab-a, name: z_web01_array01, members: [web01_hba0, array01_spa0], fail: "The zone for web01 does not exist, or its members differ from before.log." }
+      - { type: config, switch: fab-a, name: PROD_A, includes: [z_esx01_array01, z_db01_array01, z_web01_array01], fail: "PROD_A does not hold all three zones." }
+      - { type: hostSeesLun, host: web01, lun: data01, minPaths: 1, fail: "web01 cannot see data01 yet. A change works only when the config is in effect." }
+    hint: The commands are `zonecreate`, `cfgadd` and `cfgenable`. Record after.log again if you want to see the differences go away.
+    solution:
+      - { on: fab-a, run: 'zonecreate "z_web01_array01", "web01_hba0; array01_spa0"' }
+      - { on: fab-a, run: 'cfgadd "PROD_A", "z_web01_array01"' }
+      - { on: fab-a, run: 'cfgenable "PROD_A"' }
+      - { on: fab-a, run: "y" }
+learned:
+  - Save the configuration and record the output before anybody changes anything.
+  - Run the same commands before and after, so that the two logs can be compared.
+  - Everything that is missing from the new log needs a reason or a repair.

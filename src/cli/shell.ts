@@ -5,6 +5,14 @@ export interface Reply {
   output?: string;
   world?: World;
   confirm?: Confirm;
+  ask?: Ask;
+}
+
+/** A question that takes any text as its answer. */
+export interface Ask {
+  question: string;
+  secret?: boolean; // a password: never shown, logged or stored
+  onAnswer(world: World, answer: string): Reply;
 }
 
 export interface Confirm {
@@ -65,16 +73,21 @@ export function tokenize(line: string): { name: string; args: string[] } | null 
 export class Shell {
   private readonly history: string[];
   private position: number;
-  private pending: Confirm | null = null;
+  private pending: Confirm | Ask | null = null;
 
   constructor(private readonly cli: Cli, history: string[] = []) {
     this.history = [...history];
     this.position = history.length;
   }
 
-  /** True while a yes/no question waits, so the next line is an answer and not a command. */
+  /** True while a question waits, so the next line is an answer and not a command. */
   get asking(): boolean {
     return this.pending !== null;
+  }
+
+  /** True while a password is typed. */
+  get secret(): boolean {
+    return this.pending !== null && "secret" in this.pending;
   }
 
   prompt(world: World): string {
@@ -84,12 +97,13 @@ export class Shell {
   /** Run one line. The output has no trailing newline. */
   run(world: World, line: string): { world: World; output: string } {
     const reply = this.pending ? this.answer(world, line) : this.execute(world, line);
-    this.pending = reply.confirm ?? null;
+    this.pending = reply.confirm ?? reply.ask ?? null;
     return { world: reply.world ?? world, output: reply.output ?? "" };
   }
 
   private answer(world: World, line: string): Reply {
     const pending = this.pending!;
+    if ("onAnswer" in pending) return pending.onAnswer(world, line.trim());
     const answer = line.trim().toLowerCase();
     if (answer === "y" || answer === "yes") return pending.onYes(world);
     if (answer === "" || answer === "n" || answer === "no") return pending.onNo();

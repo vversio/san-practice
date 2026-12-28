@@ -238,6 +238,51 @@ test("Lab 4: the sheet flags a MAC address, and is kept after a reload", async (
   await expect(page.locator(".results .ok")).toHaveCount(1);
 });
 
+test("migration lab: record, compare, and find what the new switch lost", async ({ page }) => {
+  await page.goto("/lab/before-and-after");
+  await on(page, "SWA", ["configupload", "sftp", "backup01", "labuser", "SWA-before.txt", ""]);
+  await page.keyboard.type("made-up-secret");
+  await page.keyboard.press("Enter");
+  const screen = page.locator(".console:visible .xterm-rows");
+  await expect(screen).toContainText("configUpload complete");
+  await expect(screen).not.toContainText("made-up-secret");
+  await button(page, "Check").click();
+  await button(page, "Next step").click();
+
+  const record = async (file: string) => {
+    await page.getByRole("tab", { name: "PuTTY log" }).click();
+    await button(page, `Record ${file}.log`).click();
+    await expect(await on(page, "SWA", ["switchshow", "cfgshow"])).toContainText("Effective configuration:");
+    await expect(page.locator(".key-help")).toContainText(`Recording to ${file}.log`);
+    await page.getByRole("tab", { name: "PuTTY log" }).click();
+    await button(page, "Stop recording").click();
+  };
+  await record("before");
+  await button(page, "Check").click();
+  await button(page, "Next step").click();
+  await expect(page.getByRole("button", { name: "Replace before.log" })).toBeDisabled();
+  await record("after");
+  const lost = page.getByRole("region", { name: "Comparison" }).locator("pre").first();
+  await expect(lost).toContainText("z_web01_array01");
+  await expect(lost).toContainText("Online    FC  F-Port  10:00:00:00:c9:00:07:02");
+  await expect(lost).not.toContainText("db01_hba0");
+  await page.getByLabel("Which port was Online").fill("1");
+  await page.getByLabel("Which zone is missing").fill("z_web01_array01");
+  await button(page, "Check").click();
+  await button(page, "Next step").click();
+
+  // A repair must survive going back a step and a reload: the migration happens only once.
+  await on(page, "SWA", ["portenable 1"]);
+  await button(page, "Previous").click();
+  await button(page, "Previous").click();
+  await button(page, "Next step").click();
+  await button(page, "Next step").click();
+  await page.reload();
+  await button(page, "Check").click();
+  await expect(page.locator(".results .ok")).toHaveCount(2);
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain("made-up-secret");
+});
+
 test("Lab 1 takes answers, and Enter checks them", async ({ page }) => {
   await page.goto("/lab/read-a-switch");
   const answer = page.getByLabel("What is the domain ID of this switch?");
@@ -397,6 +442,19 @@ for (const [width, height] of [[1440, 900], [1024, 768], [390, 844]] as const) {
       expect(await wwpn.evaluate((e) => e.scrollWidth <= e.clientWidth), "a whole WWPN is readable").toBe(true);
       await wwpn.fill("00:50:56:00:04:02");
       await shot("lab4-plan");
+      await page.goto("/lab/find-a-bad-port");
+      await showLab();
+      await expect(await on(page, "SWA", ["porterrshow"])).toContainText("7:");
+      await shot("bad-port");
+      await page.goto("/lab/before-and-after");
+      await showLab();
+      for (const file of ["before", "after"]) {
+        await page.getByRole("tab", { name: "PuTTY log" }).click();
+        await button(page, `Record ${file}.log`).click();
+        await on(page, "SWA", file === "before" ? ["cfgshow"] : ["switchshow"]);
+      }
+      await page.getByRole("tab", { name: "PuTTY log" }).click();
+      await shot("putty-log");
       await page.goto("/");
       await shot("catalog");
       await page.goto("/lesson/start-here");

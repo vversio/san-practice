@@ -1,5 +1,6 @@
 import type { Switch, World, Wwn, Zoning } from "../engine/model";
 import { loginsOn, replaceSwitch } from "../engine/paths";
+import { clearCounters, COUNTERS, passTraffic, setPortEnabled } from "../engine/ports";
 import {
   activate, addToConfig, createAlias, createConfig, createZone, discardEdits, hasUnsavedEdits, save,
   type Result, type ZoningError,
@@ -54,10 +55,10 @@ function switchShow(world: World, sw: Switch): string {
     ["switchBeacon", "OFF"],
   ].map(([label, value]) => `${label}:`.padEnd(16) + value);
 
-  const rows = sw.ports.map(({ index, enabled }) => {
+  const rows = sw.ports.map(({ index, enabled, dark }) => {
     const wwpn = logins.get(index);
     const hasCable = cabled.has(`${sw.id}/${index}`);
-    const state = wwpn ? "Online" : hasCable ? "No_Sync" : "No_Module";
+    const state = wwpn ? "Online" : hasCable ? (dark ? "No_Light" : "No_Sync") : "No_Module";
     const proto = wwpn ? `FC  F-Port  ${wwpn}` : enabled ? "FC" : "FC  Disabled";
     return [
       String(index).padStart(5), String(index).padStart(4), ` ${pid(sw, index)} `,
@@ -85,6 +86,82 @@ function nsShow(world: World, sw: Switch): string {
     ...entries,
     `The Local Name Server has ${count} }`,
   ].join("\n");
+}
+
+/** Counters print as 950, 1.2k, 340k or 5.6m. */
+function short(n: number): string {
+  const [size, unit] = n >= 1e9 ? [1e9, "g"] : n >= 1e6 ? [1e6, "m"] : n >= 1e3 ? [1e3, "k"] : [1, ""];
+  const value = n / size;
+  return (unit && value < 100 ? (Math.floor(value * 10) / 10).toFixed(1) : String(Math.floor(value))) + unit;
+}
+
+// Kept narrow, so the table fits a window of about 100 characters.
+const ERROR_COLUMNS = [
+  "frames tx", " rx", "enc in", "crc err", "crc g_eof", "too shrt", "too long", "bad eof", "enc out", "disc c3",
+  "link fail", "loss sync", "loss sig", "frjt ", "fbsy ", " tx", " rx", "pcs err", "uncor err",
+].map((c) => c.split(" ") as [string, string]);
+
+function portErrShow(sw: Switch): string {
+  const widths = ERROR_COLUMNS.map(([top, below], i) => (i < 2 ? 7 : Math.max(5, top.length + 1, below.length + 1)));
+  const line = (start: string, cells: string[]) => (start.padStart(3) + cells.map((c, i) => c.padStart(widths[i]!)).join("")).trimEnd();
+  const top = line("", ERROR_COLUMNS.map(([t], i) => (i === 15 ? "@@@@" : t))).replace(" @@@@     ", " c3timeout");
+  return [
+    top,
+    line("", ERROR_COLUMNS.map(([, below]) => below)),
+    ...sw.ports.map((p) => line(`${p.index}:`, COUNTERS.map((c) => short(p.counts?.[c] ?? 0)))),
+  ].join("\n");
+}
+
+function portShow(world: World, sw: Switch, index: number): string {
+  const port = sw.ports[index]!;
+  const login = loginsOn(world, sw.id).find((l) => l.index === index);
+  const cabled = [...world.hosts.flatMap((h) => h.hbas), ...world.arrays.flatMap((a) => a.ports)].some((d) => d.port === `${sw.id}/${index}`);
+  const count = (label: string, c: (typeof COUNTERS)[number]) => `${`${label}:`.padEnd(16)}${port.counts?.[c] ?? 0}`;
+  return [
+    `portName: ${port.name ?? ""}`,
+    `portState: ${login ? "1 Online" : "2 Offline"}`,
+    `portPhys: ${login ? "6 In_Sync" : !cabled ? "2 No_Module" : port.dark ? "4 No_Light" : "5 No_Sync"}`,
+    `portId: ${pid(sw, index)}`,
+    `portWwn: 20:${hex(index)}:${sw.wwn.slice(6)}`,
+    "portWwn of device(s) connected:",
+    `          ${login?.wwpn ?? "None"}`,
+    "Distance: normal",
+    "portSpeed: N8Gbps",
+    "",
+    count("Link_failure", "linkFail"),
+    count("Loss_of_sync", "lossSync"),
+    count("Loss_of_sig", "lossSig"),
+    count("Invalid_crc", "crcErr"),
+  ].join("\n");
+}
+
+/** The questions configupload asks, one after the other. The simulator never keeps what is typed as a password. */
+function configUpload(switchId: string): Reply {
+  const ask = (question: string, onAnswer: (answer: string) => Reply): Reply => ({ ask: { question, onAnswer: (_, a) => onAnswer(a) } });
+  return ask("Protocol (scp, ftp, sftp, local) [ftp]: ", (protocol) => {
+    if (protocol === "local") return lab("only uploads to a server are simulated. Nothing was saved.");
+    if (!["", "scp", "ftp", "sftp"].includes(protocol)) return lab(`"${protocol}" is not one of the protocols. Nothing was saved.`);
+    return ask("Server Name or IP Address [host]: ", (server) => {
+      if (!server) return lab("a server name is needed. Nothing was saved.");
+      return ask("User Name [user]: ", () =>
+        ask("Path/Filename [<home dir>/config.txt]: ", (file) =>
+          ask("Section (all|chassis|FID# [all]): ", (section) => {
+            if (!["", "all"].includes(section)) return lab("only the section all is simulated. Nothing was saved.");
+            return {
+              ask: {
+                question: "Password: ",
+                secret: true,
+                onAnswer: (world) => ({
+                  world: { ...world, switches: world.switches.map((s) => (s.id === switchId ? { ...s, backup: file || "config.txt" } : s)) },
+                  output: "configUpload complete",
+                }),
+              },
+            };
+          }),
+        ),
+      );
+    });
+  });
 }
 
 type Kind = "cfg" | "zone" | "alias";
@@ -173,9 +250,28 @@ export function fosCli(switchId: string): Cli {
     run: (world, args) => (args.length ? lab(`options for ${name} are not simulated.`) : run(world)),
   });
 
+  /** A command that takes one port number. */
+  const onPort = (name: string, summary: string, run: (world: World, index: number) => Reply): Command => ({
+    summary,
+    run(world, args) {
+      const last = find(world).ports.length - 1;
+      if (args.length !== 1 || !/^\d+$/.test(args[0]!) || Number(args[0]) > last) return lab(`use ${name} with one port number, from 0 to ${last}.`);
+      return run(world, Number(args[0]));
+    },
+  });
+
   const commands: Record<string, Command> = {
     switchshow: noOptions("switchshow", "Show switch and port status", (w) => ({ output: switchShow(w, find(w)) })),
     nsshow: noOptions("nsshow", "Show the devices logged in to this switch", (w) => ({ output: nsShow(w, find(w)) })),
+    porterrshow: noOptions("porterrshow", "Show the error counters of every port", (world) => {
+      const next = passTraffic(world, switchId);
+      return { world: next, output: portErrShow(find(next)) };
+    }),
+    portshow: onPort("portshow", "Show one port in detail", (w, i) => ({ output: portShow(w, find(w), i) })),
+    portstatsclear: onPort("portstatsclear", "Set the counters of one port back to 0", (w, i) => ({ world: clearCounters(w, switchId, i) })),
+    portenable: onPort("portenable", "Turn a port on", (w, i) => ({ world: setPortEnabled(w, switchId, i, true) })),
+    portdisable: onPort("portdisable", "Turn a port off", (w, i) => ({ world: setPortEnabled(w, switchId, i, false) })),
+    configupload: noOptions("configupload", "Save the switch configuration to a file on a server", () => configUpload(switchId)),
     alicreate: edit("alicreate", "Create a zone alias", "aliName", createAlias),
     alishow: { summary: "Show zone aliases", run: (w, args) => show(find(w), "alias", args) },
     zonecreate: edit("zonecreate", "Create a zone", "zoneName", createZone),

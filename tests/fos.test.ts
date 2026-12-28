@@ -258,8 +258,8 @@ test("nsshow lists only devices that are logged in", () => {
 
 test("unknown and unsimulated commands get different answers", () => {
   const c = console();
-  expect(c.run("portErrShow")).toBe("porterrshow is not simulated in this lab.");
-  expect(c.run("portdisable 4")).toBe("portdisable is not simulated in this lab.");
+  expect(c.run("sfpShow")).toBe("sfpshow is not simulated in this lab.");
+  expect(c.run("cfgdisable")).toBe("cfgdisable is not simulated in this lab.");
   expect(c.run("zonecraete a, b")).toBe("rbash: zonecraete: command not found");
   expect(c.run("constructor")).toBe("rbash: constructor: command not found");
   expect(c.run("  ")).toBe("");
@@ -267,8 +267,8 @@ test("unknown and unsimulated commands get different answers", () => {
 
 test("help, history and completion", () => {
   const c = console();
-  const phase1 = "switchshow nsshow alicreate alishow zonecreate zoneshow cfgcreate cfgadd cfgshow cfgsave cfgenable cfgtransabort help";
-  expect(c.run("help").split("\n").map((l) => l.split(" ")[0])).toEqual(phase1.split(" "));
+  const names = "switchshow nsshow porterrshow portshow portstatsclear portenable portdisable configupload alicreate alishow zonecreate zoneshow cfgcreate cfgadd cfgshow cfgsave cfgenable cfgtransabort help";
+  expect(c.run("help").split("\n").map((l) => l.split(" ")[0])).toEqual(names.split(" "));
   expect(c.shell.complete("CFGS")).toEqual(["cfgsave", "cfgshow"]);
   c.run("nsshow", "cfgenable X", "n");
   expect(c.shell.previous()).toBe("cfgenable X");

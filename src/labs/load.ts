@@ -1,5 +1,6 @@
 import type { Check } from "../engine/checks";
-import type { World, Zoning } from "../engine/model";
+import type { Logs } from "../engine/log";
+import type { Switch, World, Zoning } from "../engine/model";
 import { refreshHosts } from "../engine/paths";
 import { activate, isWwn } from "../engine/zoning";
 
@@ -9,10 +10,13 @@ export type Action = { on: string } & (
   | { createLun: { name: string; sizeGb: number } }
   | { mapLun: { lun: string; host: string } }
   | { plan: Zoning }
+  | { record: keyof Logs | null } // null stops the recording
 );
 
 /** The id of the planning sheet in a lab's list of consoles. */
 export const PLAN = "plan";
+/** The id of the session log in a lab's list of consoles. */
+export const LOG = "log";
 
 export interface Step {
   title: string;
@@ -20,6 +24,7 @@ export interface Step {
   checks: Check[];
   hint: string;
   solution: Action[];
+  event?: World; // what others did just before this step: it replaces the world
 }
 
 export interface Lab {
@@ -40,6 +45,7 @@ export interface Lab {
 interface RawWorld {
   switches: {
     id: string; name: string; domain: number; wwn: string; ports: number; disabledPorts?: number[];
+    portDetails?: Record<number, Partial<Switch["ports"][number]>>;
     defaultZone: "noaccess" | "allaccess"; zoning?: Zoning; effective?: string; // zoning that is already in place
   }[];
   hosts: { id: string; name: string; autoRescan: boolean; hbas: { wwpn: string; port: string | null }[] }[];
@@ -48,7 +54,7 @@ interface RawWorld {
 type RawCheck = Check | { type: "answer"; question: string; expect: string | number | (string | number)[]; fail: string };
 export type RawLab = Omit<Lab, "world" | "steps"> & {
   world: RawWorld;
-  steps: (Omit<Step, "checks" | "solution"> & { checks: RawCheck[]; solution?: Step["solution"] })[];
+  steps: (Omit<Step, "checks" | "solution" | "event"> & { checks: RawCheck[]; solution?: Step["solution"]; event?: RawWorld })[];
 };
 
 function buildWorld(raw: RawWorld): World {
@@ -60,9 +66,9 @@ function buildWorld(raw: RawWorld): World {
     return result.value;
   };
   return refreshHosts({
-    switches: raw.switches.map(({ disabledPorts = [], ports, zoning = empty, effective, ...sw }) => inEffect({
+    switches: raw.switches.map(({ disabledPorts = [], portDetails = {}, ports, zoning = empty, effective, ...sw }) => inEffect({
       ...sw,
-      ports: Array.from({ length: ports }, (_, index) => ({ index, enabled: !disabledPorts.includes(index) })),
+      ports: Array.from({ length: ports }, (_, index) => ({ index, enabled: !disabledPorts.includes(index), ...portDetails[index] })),
       working: zoning,
       saved: zoning,
       effective: null,
@@ -72,12 +78,22 @@ function buildWorld(raw: RawWorld): World {
   });
 }
 
-/** Mistakes in a lab file that would otherwise show up as a lab nobody can finish. */
-function mistakes(lab: Lab): string[] {
-  const { switches, hosts, arrays } = lab.world;
+function worldMistakes({ switches, hosts, arrays }: World): string[] {
   const ends = [...hosts.flatMap((h) => h.hbas), ...arrays.flatMap((a) => a.ports)];
   const ports = new Set(switches.flatMap((s) => s.ports.map((p) => `${s.id}/${p.index}`)));
   const cabled = ends.flatMap((e) => (e.port === null ? [] : [e.port]));
+  return [
+    ...[...ends.map((e) => e.wwpn), ...switches.map((s) => s.wwn)]
+      .filter((w) => !isWwn(w) || w !== w.toLowerCase())
+      .map((w) => `"${w}" is not a lowercase 8-byte WWN`),
+    ...cabled.filter((p) => !ports.has(p)).map((p) => `port ${p} does not exist`),
+    ...cabled.filter((p, i) => cabled.indexOf(p) !== i).map((p) => `port ${p} has two cables`),
+  ];
+}
+
+/** Mistakes in a lab file that would otherwise show up as a lab nobody can finish. */
+function mistakes(lab: Lab): string[] {
+  const { switches, hosts, arrays } = lab.world;
   const ids = new Set([...switches, ...hosts, ...arrays].map((d) => d.id));
   const actions = lab.steps.flatMap((s) => s.solution);
   const luns = new Set([
@@ -86,13 +102,9 @@ function mistakes(lab: Lab): string[] {
   ]);
   const known = { switch: ids, host: ids, lun: luns };
   return [
-    ...[...ends.map((e) => e.wwpn), ...switches.map((s) => s.wwn)]
-      .filter((w) => !isWwn(w) || w !== w.toLowerCase())
-      .map((w) => `"${w}" is not a lowercase 8-byte WWN`),
-    ...cabled.filter((p) => !ports.has(p)).map((p) => `port ${p} does not exist`),
-    ...cabled.filter((p, i) => cabled.indexOf(p) !== i).map((p) => `port ${p} has two cables`),
+    ...[lab.world, ...lab.steps.flatMap((s) => s.event ?? [])].flatMap(worldMistakes),
     ...[...lab.consoles, ...actions.map((a) => a.on)]
-      .filter((c) => c !== PLAN && !ids.has(c))
+      .filter((c) => c !== PLAN && c !== LOG && !ids.has(c))
       .map((c) => `console ${c} does not exist`),
     ...lab.steps.flatMap((s) =>
       s.checks.flatMap((c) =>
@@ -109,8 +121,9 @@ export function parseLab(raw: RawLab): Lab {
   const lab: Lab = {
     ...raw,
     world: buildWorld(raw.world),
-    steps: raw.steps.map((step) => ({
+    steps: raw.steps.map(({ event, ...step }) => ({
       ...step,
+      ...(event && { event: buildWorld(event) }),
       solution: step.solution ?? [],
       checks: step.checks.map((c) => (c.type === "answer" ? { ...c, expect: [c.expect].flat().map(String) } : c)),
     })),

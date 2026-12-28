@@ -13,6 +13,7 @@ function editor() {
   const e = new LineEditor({
     columns: () => 80,
     prompt: () => shell.prompt(world),
+    secret: () => shell.secret,
     submit(line) {
       lines.push(line);
       const result = shell.run(world, line);
@@ -67,4 +68,14 @@ test("a paste of several lines runs each one", () => {
   const e = editor();
   e.type("nsshow\rhelp\rcfg");
   expect(e.lines).toEqual(["nsshow", "help"]);
+});
+
+test("a password is never shown, and is not kept anywhere", () => {
+  const e = editor();
+  e.type("configupload\r", "sftp\r", "backup01\r", "labuser\r", "a.txt\r", "\r");
+  const shown = e.type(..."hunter2", LEFT, "x", "\x7f", HOME, DELETE, "\r");
+  expect(shown).toContain("configUpload complete");
+  expect(shown).not.toMatch(/[hu]unter|nter2/);
+  expect(e.type(UP)).toContain("configupload");
+  expect(JSON.stringify(e.shell)).not.toContain("nter2");
 });
