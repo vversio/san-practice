@@ -41,6 +41,7 @@ test("cfgsave saves after a yes, and does not change what is in effect", () => {
   c.run(...LAB2, "cfgsave");
   expect(c.prompt).toBe("Do you want to save Defined zoning configuration only? (yes, y, no, n): [no] ");
   c.run("");
+  expect(c.prompt).toBe("SWA:admin> "); // Enter alone means no, so the question is gone
   expect(c.sw.saved).toEqual(noZoning);
   c.run("cfgsave", "yes");
   expect(c.sw.saved).toEqual(c.sw.working);
@@ -51,6 +52,7 @@ test("cfgsave saves after a yes, and does not change what is in effect", () => {
 test("cfgenable defaults to no, asks again on other input, and Ctrl+C cancels it", () => {
   const c = console();
   c.run(...LAB2, 'cfgenable "PROD_A"', "");
+  expect(c.prompt).toBe("SWA:admin> ");
   expect(c.sw.effective).toBeNull();
   c.run('cfgenable "PROD_A"', "maybe");
   expect(c.prompt).toContain("Do you want to enable");
