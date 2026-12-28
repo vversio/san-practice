@@ -1,14 +1,25 @@
 import type { Check } from "../engine/checks";
-import type { World } from "../engine/model";
+import type { World, Zoning } from "../engine/model";
 import { refreshHosts } from "../engine/paths";
-import { isWwn } from "../engine/zoning";
+import { activate, isWwn } from "../engine/zoning";
+
+/** One thing to do in a solution: type a command, or use the Array tab or the planning sheet. */
+export type Action = { on: string } & (
+  | { run: string }
+  | { createLun: { name: string; sizeGb: number } }
+  | { mapLun: { lun: string; host: string } }
+  | { plan: Zoning }
+);
+
+/** The id of the planning sheet in a lab's list of consoles. */
+export const PLAN = "plan";
 
 export interface Step {
   title: string;
   text: string;
   checks: Check[];
   hint: string;
-  solution: { on: string; run: string }[];
+  solution: Action[];
 }
 
 export interface Lab {
@@ -29,7 +40,7 @@ export interface Lab {
 interface RawWorld {
   switches: {
     id: string; name: string; domain: number; wwn: string; ports: number; disabledPorts?: number[];
-    defaultZone: "noaccess" | "allaccess";
+    defaultZone: "noaccess" | "allaccess"; zoning?: Zoning; effective?: string; // zoning that is already in place
   }[];
   hosts: { id: string; name: string; autoRescan: boolean; hbas: { wwpn: string; port: string | null }[] }[];
   arrays: World["arrays"];
@@ -42,14 +53,20 @@ export type RawLab = Omit<Lab, "world" | "steps"> & {
 
 function buildWorld(raw: RawWorld): World {
   const empty = { aliases: {}, zones: {}, configs: {} };
+  const inEffect = (sw: World["switches"][number], config?: string) => {
+    if (config === undefined) return sw;
+    const result = activate(sw, config);
+    if (!result.ok) throw new Error(`${sw.id} cannot start with config ${config}: ${JSON.stringify(result.error)}`);
+    return result.value;
+  };
   return refreshHosts({
-    switches: raw.switches.map(({ disabledPorts = [], ports, ...sw }) => ({
+    switches: raw.switches.map(({ disabledPorts = [], ports, zoning = empty, effective, ...sw }) => inEffect({
       ...sw,
       ports: Array.from({ length: ports }, (_, index) => ({ index, enabled: !disabledPorts.includes(index) })),
-      working: empty,
-      saved: empty,
+      working: zoning,
+      saved: zoning,
       effective: null,
-    })),
+    }, effective)),
     hosts: raw.hosts.map((h) => ({ ...h, visibleLuns: [] })),
     arrays: raw.arrays,
   });
@@ -62,7 +79,11 @@ function mistakes(lab: Lab): string[] {
   const ports = new Set(switches.flatMap((s) => s.ports.map((p) => `${s.id}/${p.index}`)));
   const cabled = ends.flatMap((e) => (e.port === null ? [] : [e.port]));
   const ids = new Set([...switches, ...hosts, ...arrays].map((d) => d.id));
-  const luns = new Set(arrays.flatMap((a) => a.luns.map((l) => l.name)));
+  const actions = lab.steps.flatMap((s) => s.solution);
+  const luns = new Set([
+    ...arrays.flatMap((a) => a.luns.map((l) => l.name)),
+    ...actions.flatMap((a) => ("createLun" in a ? [a.createLun.name] : [])),
+  ]);
   const known = { switch: ids, host: ids, lun: luns };
   return [
     ...[...ends.map((e) => e.wwpn), ...switches.map((s) => s.wwn)]
@@ -70,8 +91,8 @@ function mistakes(lab: Lab): string[] {
       .map((w) => `"${w}" is not a lowercase 8-byte WWN`),
     ...cabled.filter((p) => !ports.has(p)).map((p) => `port ${p} does not exist`),
     ...cabled.filter((p, i) => cabled.indexOf(p) !== i).map((p) => `port ${p} has two cables`),
-    ...[...lab.consoles, ...lab.steps.flatMap((s) => s.solution.map((c) => c.on))]
-      .filter((c) => !switches.some((s) => s.id === c))
+    ...[...lab.consoles, ...actions.map((a) => a.on)]
+      .filter((c) => c !== PLAN && !ids.has(c))
       .map((c) => `console ${c} does not exist`),
     ...lab.steps.flatMap((s) =>
       s.checks.flatMap((c) =>

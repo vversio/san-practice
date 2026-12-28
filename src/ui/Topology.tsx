@@ -86,6 +86,7 @@ export function Topology({ world }: { world: World }) {
         ))}
         {world.arrays.map((a) => box(a, targets, ARRAY))}
       </svg>
+      {!path && <p>There are no LUNs yet, so there is no path to show.</p>}
       {path && words && (
         <div className="paths">
           <ul>

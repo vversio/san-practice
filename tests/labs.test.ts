@@ -1,10 +1,14 @@
 import { describe, expect, test } from "vitest";
 import { fosCli } from "../src/cli/fos";
+import { hostCli } from "../src/cli/host";
 import { Shell } from "../src/cli/shell";
 import { runCheck } from "../src/engine/checks";
+import type { World } from "../src/engine/model";
+import { emptyPlan, PARTS, type Plan } from "../src/engine/plan";
+import { createLun, setMapping } from "../src/engine/storage";
 import { labs } from "../src/labs";
 import { markTerms } from "../src/ui/terms";
-import { parseLab, type Lab, type RawLab } from "../src/labs/load";
+import { parseLab, type Action, type Lab, type RawLab } from "../src/labs/load";
 
 const words = (text: string) => text.split(/\s+/).filter(Boolean).length;
 const lessons = import.meta.glob<{ body: string; quiz: { options: string[]; answer: string }[]; links: unknown[] }>(
@@ -12,25 +16,43 @@ const lessons = import.meta.glob<{ body: string; quiz: { options: string[]; answ
 );
 
 test("labs load in learning order", () => {
-  expect(labs.map((l) => l.id)).toEqual(["start-here", "read-a-switch", "first-zone"]);
+  expect(labs.map((l) => l.id)).toEqual(["start-here", "read-a-switch", "first-zone", "create-a-lun", "plan-zoning"]);
 });
+
+/** Do one thing from a solution, the way the screen would. */
+function act(world: World, plan: Plan, shells: Record<string, Shell>, action: Action): { world: World; plan: Plan } {
+  if ("createLun" in action) {
+    const result = createLun(world, action.on, action.createLun.name, action.createLun.sizeGb);
+    if (!result.ok) throw new Error(result.error);
+    return { world: result.value, plan };
+  }
+  if ("mapLun" in action) return { world: setMapping(world, action.mapLun.lun, action.mapLun.host, true), plan };
+  if ("plan" in action) {
+    const next = { ...plan };
+    for (const part of PARTS) {
+      next[part] = [...plan[part], ...Object.entries(action.plan[part]).map(([name, m]) => ({ name, members: m.join("; ") }))];
+    }
+    return { world, plan: next };
+  }
+  const result = shells[action.on]!.run(world, action.run);
+  expect(result.output, action.run).not.toMatch(/^lab:|not simulated|not found|No such file/);
+  return { world: result.world, plan };
+}
 
 describe.each(labs.map((lab) => [lab.id, lab] as const))("lab %s", (id, lab: Lab) => {
   test("each step fails before its solution and passes after it", () => {
     let world = lab.world;
-    const shells = Object.fromEntries(lab.consoles.map((c) => [c, new Shell(fosCli(c))]));
+    let plan = emptyPlan();
+    const isHost = (id: string) => lab.world.hosts.some((h) => h.id === id);
+    const shells = Object.fromEntries(lab.consoles.map((c) => [c, new Shell(isHost(c) ? hostCli(c) : fosCli(c))]));
     for (const step of lab.steps) {
       const questions = step.checks.filter((c) => c.type === "answer");
       const states = step.checks.filter((c) => c.type !== "answer");
       // Every check must fail first, or it would prove nothing.
-      for (const check of step.checks) expect(runCheck(world, check), `${step.title}: ${check.fail}`).toBe(false);
+      for (const check of step.checks) expect(runCheck(world, check, "", plan), `${step.title}: ${check.fail}`).toBe(false);
 
-      for (const { on, run } of step.solution) {
-        const result = shells[on]!.run(world, run);
-        expect(result.output, run).not.toMatch(/^lab:|not simulated|not found/);
-        world = result.world;
-      }
-      for (const check of states) expect(runCheck(world, check), `${step.title}: ${check.fail}`).toBe(true);
+      for (const action of step.solution) ({ world, plan } = act(world, plan, shells, action));
+      for (const check of states) expect(runCheck(world, check, "", plan), `${step.title}: ${check.fail}`).toBe(true);
       for (const check of questions) {
         expect(runCheck(world, check, "a wrong answer")).toBe(false);
         for (const right of check.expect) expect(runCheck(world, check, ` ${right.toUpperCase()} `)).toBe(true);
@@ -41,7 +63,7 @@ describe.each(labs.map((lab) => [lab.id, lab] as const))("lab %s", (id, lab: Lab
   test("follows the writing rules", () => {
     for (const step of lab.steps) {
       expect(words(step.text), step.title).toBeLessThanOrEqual(80);
-      for (const check of step.checks) for (const { run } of step.solution) if (run !== "y") expect(check.fail).not.toContain(run);
+      for (const check of step.checks) for (const a of step.solution) if ("run" in a && a.run !== "y") expect(check.fail).not.toContain(a.run);
     }
     const lesson = lessons[`../src/lessons/${id}.md`]!;
     expect(words(lesson.body)).toBeLessThanOrEqual(400);

@@ -3,12 +3,12 @@ import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useEffect, useRef, type RefObject } from "react";
 import { LineEditor } from "../cli/editor";
-import { fosCli } from "../cli/fos";
-import { Shell } from "../cli/shell";
+import { Shell, type Cli } from "../cli/shell";
 import type { World } from "../engine/model";
 
 interface Props {
-  id: string; // the switch this console is on
+  id: string; // the switch or host this console is on
+  cli(id: string): Cli;
   hidden: boolean;
   world: RefObject<World>; // always the newest world, also between two lines of one paste
   history: string[];
@@ -16,7 +16,7 @@ interface Props {
   onLeave(): void;
 }
 
-export function Console({ id, hidden, world, history, onRun, onLeave }: Props) {
+export function Console({ id, cli, hidden, world, history, onRun, onLeave }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const latest = useRef({ onRun, onLeave, history });
   latest.current = { ...latest.current, onRun, onLeave };
@@ -33,7 +33,7 @@ export function Console({ id, hidden, world, history, onRun, onLeave }: Props) {
     term.loadAddon(fit);
     term.open(box.current!);
 
-    const shell = new Shell(fosCli(id), latest.current.history);
+    const shell = new Shell(cli(id), latest.current.history);
     const editor = new LineEditor({
       columns: () => term.cols,
       prompt: () => shell.prompt(world.current),
@@ -68,7 +68,7 @@ export function Console({ id, hidden, world, history, onRun, onLeave }: Props) {
       observer.disconnect();
       term.dispose();
     };
-  }, [id, world]);
+  }, [id, cli, world]);
 
   return (
     <div role="tabpanel" id={`panel-${id}`} aria-labelledby={`tab-${id}`} className="console" hidden={hidden}>

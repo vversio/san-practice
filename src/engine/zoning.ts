@@ -20,6 +20,8 @@ const PORT_MEMBER = /^\d+,\d+$/;
 
 export const isWwn = (text: string): boolean => WWN.test(text);
 
+export const isName = (text: string): boolean => NAME.test(text);
+
 /** Aliases, zones and configs share one set of names. */
 const nameTaken = (z: Zoning, name: string): boolean =>
   [z.aliases, z.zones, z.configs].some((group) => Object.hasOwn(group, name));

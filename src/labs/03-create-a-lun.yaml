@@ -1,0 +1,89 @@
+id: create-a-lun
+title: Give a server a new disk
+track: Storage and hosts
+difficulty: 1
+minutes: 20
+mode: guided
+goal: Server db01 gets a new 50 GB disk from array01.
+consoles: [db01, array01, fab-a]
+world:
+  switches:
+    - id: fab-a
+      name: SWA
+      domain: 1
+      wwn: "10:00:00:00:aa:00:05:00"
+      ports: 8
+      defaultZone: noaccess
+      zoning:
+        aliases: { db01_hba0: ["10:00:00:00:c9:00:03:01"], array01_spa0: ["50:00:00:00:aa:00:03:01"] }
+        zones: { z_db01_array01: [db01_hba0, array01_spa0] }
+        configs: { PROD_A: [z_db01_array01] }
+      effective: PROD_A
+  hosts:
+    - id: db01
+      name: db01
+      autoRescan: false
+      hbas: [{ wwpn: "10:00:00:00:c9:00:03:01", port: fab-a/0 }]
+    - id: web01
+      name: web01
+      autoRescan: false
+      hbas: [{ wwpn: "10:00:00:00:c9:00:03:02", port: fab-a/1 }]
+  arrays:
+    - id: array01
+      name: array01
+      ports: [{ name: SPA0, wwpn: "50:00:00:00:aa:00:03:01", port: fab-a/4 }]
+      luns: []
+steps:
+  - title: See what the server has now
+    text: |
+      Look before you change anything, so you can tell what is new afterwards.
+
+      The first tab is db01, a Linux server. Run `lsblk` there to list its disks.
+      A row with **disk** in the TYPE column is a disk. A row with **part** is a piece of one.
+    checks:
+      - { type: answer, question: "How many disks does db01 have now?", expect: [1, one], fail: "Count only the rows that say disk in the TYPE column." }
+    hint: The rows that start with a line, such as sda1, are parts of the disk above them.
+    solution:
+      - { on: db01, run: lsblk }
+  - title: Find the server's WWPN
+    text: |
+      The array knows servers by WWPN, so check the WWPN before you map anything.
+      A wrong mapping gives a disk to the wrong server.
+
+      Linux keeps the WWPN in a small file. Run `cat /sys/class/fc_host/host*/port_name`.
+      It starts with 0x and has no colons, but it is the same number.
+    checks:
+      - { type: answer, question: "What are the last four characters of db01's WWPN?", expect: ["0301", "03:01"], fail: "Read the end of the number again, and make sure you are on the db01 tab." }
+    hint: Use Copy, then paste the command into the db01 terminal and press Enter.
+    solution:
+      - { on: db01, run: "cat /sys/class/fc_host/host*/port_name" }
+  - title: Create the LUN and map it
+    text: |
+      A new LUN belongs to nobody. **Mapping** tells the array which server may use it.
+      Without that, no server can see it.
+
+      Open the array01 tab. Create a LUN named `data01` with 50 GB.
+      Then map it to the server whose WWPN you just found, and to no other.
+    checks:
+      - { type: lunMapped, lun: data01, host: db01, fail: "data01 does not exist yet, or it is not mapped to db01. Look at the array01 tab." }
+    hint: The new LUN appears below the form, with one box to tick for each server.
+    solution:
+      - { on: array01, createLun: { name: data01, sizeGb: 50 } }
+      - { on: array01, mapLun: { lun: data01, host: db01 } }
+  - title: Make the server look again
+    text: |
+      Run `lsblk` on db01 again. Nothing is new, although the zoning and mapping are right.
+      A server does not always notice a new LUN by itself.
+
+      Run `rescan-scsi-bus.sh` to make it look, then `lsblk` once more.
+    checks:
+      - { type: hostSeesLun, host: db01, lun: data01, minPaths: 1, fail: "db01 cannot see data01 yet. Select the db01 path under the topology to see what blocks it." }
+      - { type: answer, question: "What is the name of the new disk in the NAME column?", expect: sdb, fail: "Look for the new row that says disk in the TYPE column." }
+    hint: The rescan reports how many new devices it found. If it says 0, check the mapping.
+    solution:
+      - { on: db01, run: rescan-scsi-bus.sh }
+      - { on: db01, run: lsblk }
+learned:
+  - A new LUN is invisible to every server until the array maps it to one.
+  - Arrays know servers by WWPN, so check the WWPN before you map.
+  - A server may need a rescan before a new LUN shows up as a disk.

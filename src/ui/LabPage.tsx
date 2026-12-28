@@ -1,7 +1,11 @@
 import { useEffect, useReducer, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
+import { fosCli } from "../cli/fos";
+import { hostCli } from "../cli/host";
 import { labs } from "../labs";
-import type { Lab } from "../labs/load";
+import { PLAN, type Action, type Lab } from "../labs/load";
+import { ArrayPanel } from "./ArrayPanel";
 import { Console } from "./Console";
+import { PlanSheet } from "./PlanSheet";
 import { CopyButton, Prose } from "./Prose";
 import { Link } from "./router";
 import { answerKey, loadSession, reducer, saveSession } from "./session";
@@ -28,6 +32,9 @@ export default function LabPage({ lab }: { lab: Lab }) {
 
   const { step: at, finished, results } = session;
   const step = lab.steps[at]!;
+  const device = (id: string) =>
+    [...lab.world.switches, ...lab.world.hosts, ...lab.world.arrays].find((d) => d.id === id)?.name ?? "Plan";
+  const isArray = (id: string) => lab.world.arrays.some((a) => a.id === id);
   const isLast = at === lab.steps.length - 1;
   const position = `Step ${at + 1} of ${lab.steps.length}`;
 
@@ -151,17 +158,28 @@ export default function LabPage({ lab }: { lab: Lab }) {
       <section id="panel-lab" className="workspace" aria-label="Lab">
         <Tabs
           label="Consoles" selected={consoleId} onSelect={setConsole}
-          tabs={lab.consoles.map((id) => ({ id, name: lab.world.switches.find((s) => s.id === id)!.name }))}
+          tabs={lab.consoles.map((id) => ({ id, name: device(id) }))}
         />
-        {lab.consoles.map((id) => (
+        {lab.consoles.map((id) => id === PLAN ? (
+          <PlanSheet key={id} id={id} hidden={id !== consoleId} plan={session.plan} onChange={(plan) => dispatch({ type: "plan", plan })} />
+        ) : isArray(id) ? (
+          <ArrayPanel
+            key={`${id} ${round}`} id={id} hidden={id !== consoleId} world={session.world}
+            onChange={(did, next) => {
+              world.current = next;
+              dispatch({ type: "ran", on: id, run: did, world: next });
+            }}
+          />
+        ) : (
           <Console
             key={`${id} ${round}`} id={id} hidden={id !== consoleId} world={world}
+            cli={lab.world.hosts.some((h) => h.id === id) ? hostCli : fosCli}
             history={session.commands.filter((c) => c.on === id).map((c) => c.run)}
             onRun={(run, next) => dispatch({ type: "ran", on: id, run, world: next })}
             onLeave={toGuide}
           />
         ))}
-        <p className="key-help">Press Ctrl+Shift+Left to go from the terminal back to the guide.</p>
+        <p className="key-help" hidden={consoleId === PLAN || isArray(consoleId)}>Press Ctrl+Shift+Left to go from the terminal back to the guide.</p>
         <section className="topology" aria-label="Topology">
           <header>
             <h2>Topology</h2>
@@ -175,7 +193,7 @@ export default function LabPage({ lab }: { lab: Lab }) {
 
       <dialog ref={resetDialog} aria-labelledby="reset-title">
         <h2 id="reset-title">Reset this lab?</h2>
-        <p>The switch goes back to its starting state, and your steps and answers in this lab are cleared.</p>
+        <p>Everything goes back to its starting state, and your steps and answers in this lab are cleared.</p>
         <div className="actions">
           <button type="button" onClick={() => resetDialog.current?.close()}>Keep my work</button>
           <button type="button" className="primary" onClick={reset}>Reset lab</button>
@@ -201,16 +219,24 @@ function Solution({ step, allowed }: { step: Lab["steps"][number]; allowed: bool
         >
           Solution
         </summary>
-        {step.solution.map((c, i) => (
-          <div key={i} className="command">
-            <code>{c.run}</code>
-            <CopyButton text={c.run} />
-          </div>
-        ))}
+        {step.solution.map((action, i) => <SolutionStep key={i} action={action} />)}
         {answers.map((a) => <p key={a.question}>{a.question} <strong>{a.answer}</strong></p>)}
       </details>
       <SolutionConfirm show={asking} onYes={() => { setAsking(false); setOpen(true); }} onNo={() => setAsking(false)} />
     </>
+  );
+}
+
+function SolutionStep({ action }: { action: Action }) {
+  if ("run" in action) return <div className="command"><code>{action.run}</code><CopyButton text={action.run} /></div>;
+  if ("createLun" in action) return <p>Create a LUN named <code>{action.createLun.name}</code> with a size of {action.createLun.sizeGb} GB.</p>;
+  if ("mapLun" in action) return <p>Map <code>{action.mapLun.lun}</code> to <code>{action.mapLun.host}</code>.</p>;
+  return (
+    <ul>
+      {Object.values(action.plan).flatMap((rows: Record<string, string[]>) =>
+        Object.entries(rows).map(([name, members]) => <li key={name}><code>{name}</code>: <code>{members.join("; ")}</code></li>),
+      )}
+    </ul>
   );
 }
 
@@ -239,14 +265,14 @@ function Summary({ lab, commands, heading }: {
 }) {
   const used = [...new Set(commands.map((c) => c.run))];
   const notes = [
-    `# ${lab.title}`, "", ...lab.learned.map((l) => `- ${l}`), "", "Commands used:", "", ...used.map((c) => `    ${c}`), "",
+    `# ${lab.title}`, "", ...lab.learned.map((l) => `- ${l}`), "", "What I did:", "", ...used.map((c) => `    ${c}`), "",
   ].join("\n");
   return (
     <div>
       <h2 ref={heading} tabIndex={-1}>Lab finished</h2>
       <h3>What you learned</h3>
       <ul>{lab.learned.map((l) => <li key={l}>{l}</li>)}</ul>
-      <h3>Commands you used</h3>
+      <h3>What you did</h3>
       {used.length ? <pre>{used.join("\n")}</pre> : <p>None.</p>}
       <p><CopyButton text={notes} label="Copy as notes" /></p>
       <p><Link href={`/lesson/${lab.id}`}>Read the lesson for this lab</Link></p>

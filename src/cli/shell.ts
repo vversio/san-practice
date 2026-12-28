@@ -22,6 +22,7 @@ export interface Command {
 export interface Cli {
   prompt(world: World): string;
   commands: Record<string, Command>; // keys are lowercase
+  exactCase?: boolean; // set where LSBLK is not lsblk
   unknown(name: string): string;
 }
 
@@ -101,7 +102,8 @@ export class Shell {
     this.position = this.history.length;
     const parsed = tokenize(line);
     if (!parsed) return { output: "lab: a quotation mark is not closed." };
-    const { name, args } = parsed;
+    const { args } = parsed;
+    const name = this.cli.exactCase ? /^\S*/.exec(line.trim())![0] : parsed.name;
     if (!Object.hasOwn(this.cli.commands, name)) return { output: this.cli.unknown(name) };
     return this.cli.commands[name]!.run(world, args);
   }

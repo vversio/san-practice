@@ -1,5 +1,6 @@
 import { describe, runCheck } from "../engine/checks";
 import type { World } from "../engine/model";
+import { emptyPlan, PARTS, type Plan } from "../engine/plan";
 import type { Lab } from "../labs/load";
 
 export interface Result {
@@ -15,7 +16,8 @@ export interface Session {
   failures: number[]; // failed checks per step
   results: Result[];
   answers: Record<string, string>; // key is "step/check"
-  commands: { on: string; run: string }[];
+  commands: { on: string; run: string }[]; // also what was done on the Array tab, in words
+  plan: Plan; // the planning sheet
   finished: boolean; // the summary is showing
   done: boolean; // finished at least once, survives a reset
 }
@@ -23,6 +25,7 @@ export interface Session {
 export type Action =
   | { type: "ran"; on: string; run: string | null; world: World } // run is null for an answer to a question
   | { type: "answer"; key: string; value: string }
+  | { type: "plan"; plan: Plan }
   | { type: "check" }
   | { type: "previous" }
   | { type: "next" }
@@ -37,6 +40,7 @@ export function newSession(lab: Lab): Session {
     results: [],
     answers: {},
     commands: [],
+    plan: emptyPlan(),
     finished: false,
     done: false,
   };
@@ -45,7 +49,7 @@ export function newSession(lab: Lab): Session {
 export const answerKey = (step: number, check: number): string => `${step}/${check}`;
 
 export const isStarted = (s: Session): boolean =>
-  s.commands.length > 0 || s.results.length > 0 || Object.keys(s.answers).length > 0 || s.passed.includes(true);
+  s.commands.length > 0 || s.results.length > 0 || Object.keys(s.answers).length > 0 || PARTS.some((p) => s.plan[p].some((r) => r.name || r.members)) || s.passed.includes(true);
 
 export const reducer = (lab: Lab) => (s: Session, action: Action): Session => {
   switch (action.type) {
@@ -57,9 +61,11 @@ export const reducer = (lab: Lab) => (s: Session, action: Action): Session => {
       };
     case "answer":
       return { ...s, answers: { ...s.answers, [action.key]: action.value } };
+    case "plan":
+      return { ...s, plan: action.plan };
     case "check": {
       const results = lab.steps[s.step]!.checks.map((check, i) => {
-        const ok = runCheck(s.world, check, s.answers[answerKey(s.step, i)]);
+        const ok = runCheck(s.world, check, s.answers[answerKey(s.step, i)], s.plan);
         return { ok, text: ok ? describe(check) : check.fail };
       });
       const ok = results.every((r) => r.ok);
@@ -99,7 +105,7 @@ function read(lab: Lab): Stored | null {
   }
 }
 
-export const loadSession = (lab: Lab): Session => read(lab)?.session ?? newSession(lab);
+export const loadSession = (lab: Lab): Session => ({ ...newSession(lab), ...read(lab)?.session }); // fills in anything an older version did not save
 
 export function saveSession(lab: Lab, session: Session): void {
   try {

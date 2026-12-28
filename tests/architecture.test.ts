@@ -4,6 +4,10 @@ import { expect, test } from "vitest";
 const engine = new URL("../src/engine/", import.meta.url);
 
 // src/engine/tsconfig.json has no DOM types, so any use of the DOM here also fails the type check.
+test("zoning has no vendor words", () => {
+  expect(readFileSync(new URL("zoning.ts", engine), "utf8")).not.toMatch(/brocade|cisco|fabric os|nx-?os|cfgenable/i);
+});
+
 test("engine files import only other engine files", () => {
   const files = readdirSync(engine).filter((f) => f.endsWith(".ts"));
   expect(files.length).toBeGreaterThan(0);

@@ -1,0 +1,92 @@
+id: plan-zoning
+title: Plan zoning, then configure it
+track: Storage and hosts
+difficulty: 2
+minutes: 30
+mode: guided
+goal: Servers esx01 and esx02 both reach array01, each through its own zone.
+consoles: [plan, fab-a]
+world:
+  switches:
+    - { id: fab-a, name: SWA, domain: 1, wwn: "10:00:00:00:aa:00:04:00", ports: 8, defaultZone: noaccess }
+  hosts:
+    - id: esx01
+      name: esx01
+      autoRescan: true
+      hbas: [{ wwpn: "10:00:00:00:c9:00:04:01", port: fab-a/0 }]
+    - id: esx02
+      name: esx02
+      autoRescan: true
+      hbas: [{ wwpn: "10:00:00:00:c9:00:04:02", port: fab-a/1 }]
+  arrays:
+    - id: array01
+      name: array01
+      ports: [{ name: SPA0, wwpn: "50:00:00:00:aa:00:04:01", port: fab-a/4 }]
+      luns: [{ id: 0, name: vmfs01, sizeGb: 200, mappedTo: [esx01, esx02] }]
+steps:
+  - title: Plan the aliases
+    text: |
+      A mistake on paper costs nothing. On a live switch it can cut off a server.
+
+      A colleague left this note. Put these three aliases in the Plan tab:
+
+      - `esx01_hba0`, port 0: `10:00:00:00:c9:00:04:01`
+      - `esx02_hba0`, port 1: `00:50:56:00:04:02`
+      - `array01_spa0`, port 4: `50:00:00:00:aa:00:04:01`
+
+      One value in the note is wrong. Use the switch to find the right one.
+    checks:
+      - { type: plan, part: aliases, expect: { esx01_hba0: ["10:00:00:00:c9:00:04:01"], esx02_hba0: ["10:00:00:00:c9:00:04:02"], array01_spa0: ["50:00:00:00:aa:00:04:01"] }, fail: "The aliases are not right yet. Read any message in the sheet, then compare each WWPN with what the switch shows on that port." }
+    hint: The sheet marks the wrong value. On the SWA tab, `switchshow` lists the WWPN on each port.
+    solution:
+      - { on: fab-a, run: switchshow }
+      - { on: plan, plan: { aliases: { esx01_hba0: ["10:00:00:00:c9:00:04:01"], esx02_hba0: ["10:00:00:00:c9:00:04:02"], array01_spa0: ["50:00:00:00:aa:00:04:01"] }, zones: {}, configs: {} } }
+  - title: Plan the zones
+    text: |
+      Give each server its own zone with the storage port.
+      Then the servers cannot disturb each other, and you can change one without touching the other.
+
+      Plan the zones `z_esx01_array01` and `z_esx02_array01`.
+      Put both in one config named `PROD_A`.
+    checks:
+      - { type: plan, part: zones, expect: { z_esx01_array01: [esx01_hba0, array01_spa0], z_esx02_array01: [esx02_hba0, array01_spa0] }, fail: "Each zone needs one server alias and the storage alias. Check the names against the alias table." }
+      - { type: plan, part: configs, expect: { PROD_A: [z_esx01_array01, z_esx02_array01] }, fail: "The planned PROD_A should hold both zones and nothing else." }
+    hint: Put a semicolon between two members. The storage alias belongs in both zones.
+    solution:
+      - { on: plan, plan: { aliases: {}, zones: { z_esx01_array01: [esx01_hba0, array01_spa0], z_esx02_array01: [esx02_hba0, array01_spa0] }, configs: { PROD_A: [z_esx01_array01, z_esx02_array01] } } }
+  - title: Enter the plan on the switch
+    text: |
+      Now copy the plan to the switch, from the bottom up: aliases, then zones, then the config.
+      Each layer uses the names from the one before.
+
+      You used these commands in the zoning lab.
+      Run `cfgshow` when you finish, and compare it with your sheet line by line.
+    checks:
+      - { type: zone, switch: fab-a, name: z_esx01_array01, members: [esx01_hba0, array01_spa0], fail: "z_esx01_array01 on the switch does not match your plan." }
+      - { type: zone, switch: fab-a, name: z_esx02_array01, members: [esx02_hba0, array01_spa0], fail: "z_esx02_array01 on the switch does not match your plan." }
+      - { type: config, switch: fab-a, name: PROD_A, includes: [z_esx01_array01, z_esx02_array01], fail: "PROD_A on the switch does not hold both zones yet." }
+    hint: The commands are `alicreate`, `zonecreate` and `cfgcreate`. If you make a mistake, `cfgtransabort` drops everything you have not saved.
+    solution:
+      - { on: fab-a, run: 'alicreate "esx01_hba0", "10:00:00:00:c9:00:04:01"' }
+      - { on: fab-a, run: 'alicreate "esx02_hba0", "10:00:00:00:c9:00:04:02"' }
+      - { on: fab-a, run: 'alicreate "array01_spa0", "50:00:00:00:aa:00:04:01"' }
+      - { on: fab-a, run: 'zonecreate "z_esx01_array01", "esx01_hba0; array01_spa0"' }
+      - { on: fab-a, run: 'zonecreate "z_esx02_array01", "esx02_hba0; array01_spa0"' }
+      - { on: fab-a, run: 'cfgcreate "PROD_A", "z_esx01_array01; z_esx02_array01"' }
+  - title: Enable it and prove it
+    text: |
+      A change is finished only when you have seen it work for every server it was meant for.
+
+      Enable `PROD_A`. Then select each path under the topology and check that both are working.
+    checks:
+      - { type: effective, switch: fab-a, name: PROD_A, fail: "PROD_A is not in effect on the switch yet." }
+      - { type: hostSeesLun, host: esx01, lun: vmfs01, minPaths: 1, fail: "esx01 cannot see vmfs01. Select its path to see why, then compare its alias with the plan." }
+      - { type: hostSeesLun, host: esx02, lun: vmfs01, minPaths: 1, fail: "esx02 cannot see vmfs01. Select its path to see why, then compare its alias with the plan." }
+    hint: The switch asks you to confirm. If you only press Enter, that means no.
+    solution:
+      - { on: fab-a, run: 'cfgenable "PROD_A"' }
+      - { on: fab-a, run: "y" }
+learned:
+  - Plan names, zones and configs first, because mistakes are cheap on paper.
+  - A value with 6 bytes is a MAC address, so it can never be a WWPN.
+  - Give each server its own zone, and test every server after a change.

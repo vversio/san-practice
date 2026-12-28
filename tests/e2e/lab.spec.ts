@@ -170,6 +170,74 @@ test("a beginner can read the lesson first and look up a word", async ({ page })
   await expect(word).toBeFocused();
 });
 
+/** One line on a named console. */
+async function on(page: Page, tab: string, lines: string[]) {
+  await page.getByRole("tab", { name: tab, exact: true }).click();
+  const panel = page.locator(".console:visible");
+  await panel.locator(".xterm-helper-textarea").focus();
+  for (const line of lines) {
+    await page.keyboard.type(line);
+    await page.keyboard.press("Enter");
+  }
+  return panel.locator(".xterm-rows");
+}
+
+test("Lab 3: create a LUN, map it, and see it only after a rescan", async ({ page }) => {
+  await page.goto("/lab/create-a-lun");
+  await expect(await on(page, "db01", ["lsblk"])).toContainText("sda2");
+  await page.getByLabel("How many disks").fill("1");
+  await button(page, "Check").click();
+  await button(page, "Next step").click();
+  await on(page, "db01", ["cat /sys/class/fc_host/host*/port_name"]);
+  await page.getByLabel("last four characters").fill("0301");
+  await button(page, "Check").click();
+  await button(page, "Next step").click();
+
+  await page.getByRole("tab", { name: "array01" }).click();
+  await page.getByLabel("Name", { exact: true }).fill("data 01");
+  await page.getByLabel("Size in GB").fill("50");
+  await button(page, "Create LUN").click();
+  await expect(page.getByText("Start the name with a letter")).toBeVisible();
+  await page.getByLabel("Name", { exact: true }).fill("data01");
+  await page.keyboard.press("Enter");
+  await page.getByLabel(/Map to db01/).check();
+  await button(page, "Check").click();
+  await button(page, "Next step").click();
+
+  const topology = page.getByRole("region", { name: "Topology" });
+  await expect(topology).toContainText("Blocked: host has not rescanned");
+  await expect(await on(page, "db01", ["lsblk"])).not.toContainText("sdb");
+  await expect(await on(page, "db01", ["rescan-scsi-bus.sh"])).toContainText("1 new or changed device(s) found.");
+  await expect(topology).toContainText("The host can use this LUN");
+  await expect(await on(page, "db01", ["lsblk"])).toContainText("sdb");
+  await page.reload();
+  await expect(await on(page, "db01", ["multipath -ll"])).toContainText("size=50G");
+  await page.getByLabel("name of the new disk").fill("sdb");
+  await button(page, "Check").click();
+  await button(page, "Finish lab").click();
+  await expect(page.locator(".guide pre")).toContainText("Map LUN data01 to host db01");
+});
+
+test("Lab 4: the sheet flags a MAC address, and is kept after a reload", async ({ page }) => {
+  await page.goto("/lab/plan-zoning");
+  const alias = async (n: number, name: string, wwpn: string) => {
+    if (n > 1) await button(page, "Add alias").click();
+    await page.getByLabel(`Name, alias ${n}`).fill(name);
+    await page.getByLabel(`WWPN, alias ${n}`).fill(wwpn);
+  };
+  await alias(1, "esx01_hba0", "10:00:00:00:c9:00:04:01");
+  await alias(2, "esx02_hba0", "00:50:56:00:04:02");
+  await alias(3, "array01_spa0", "50:00:00:00:aa:00:04:01");
+  await expect(page.getByText("looks like a MAC address")).toBeVisible();
+  await button(page, "Check").click();
+  await expect(page.locator(".results .bad")).toHaveCount(1);
+  await page.reload();
+  await page.getByLabel("WWPN, alias 2").fill("10:00:00:00:c9:00:04:02");
+  await expect(page.getByText("looks like a MAC address")).toHaveCount(0);
+  await button(page, "Check").click();
+  await expect(page.locator(".results .ok")).toHaveCount(1);
+});
+
 test("Lab 1 takes answers, and Enter checks them", async ({ page }) => {
   await page.goto("/lab/read-a-switch");
   const answer = page.getByLabel("What is the domain ID of this switch?");
@@ -310,6 +378,25 @@ for (const [width, height] of [[1440, 900], [1024, 768], [390, 844]] as const) {
       await showLab();
       await expect(screen(page)).toContainText("SWA:admin>"); // also when the terminal starts hidden
       await shot("lab1-topology");
+      await page.goto("/lab/create-a-lun");
+      await showLab();
+      await expect(await on(page, "db01", ["rescan-scsi-bus.sh"])).toContainText("0 device(s) removed.");
+      await shot("lab3-host");
+      await page.getByRole("tab", { name: "array01" }).click();
+      await page.getByLabel("Name", { exact: true }).fill("data01");
+      await page.getByLabel("Size in GB").fill("50");
+      await button(page, "Create LUN").click();
+      await page.getByLabel(/Map to db01/).check();
+      await shot("lab3-array");
+      await page.goto("/lab/plan-zoning");
+      await showLab();
+      await page.getByLabel("Name, alias 1").fill("esx02_hba0");
+      await page.getByLabel("WWPN, alias 1").fill("00:50:56:00:04:02");
+      const wwpn = page.getByLabel("WWPN, alias 1");
+      await wwpn.fill("10:00:00:00:c9:00:04:02");
+      expect(await wwpn.evaluate((e) => e.scrollWidth <= e.clientWidth), "a whole WWPN is readable").toBe(true);
+      await wwpn.fill("00:50:56:00:04:02");
+      await shot("lab4-plan");
       await page.goto("/");
       await shot("catalog");
       await page.goto("/lesson/start-here");

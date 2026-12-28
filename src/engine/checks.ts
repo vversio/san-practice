@@ -1,5 +1,6 @@
 import type { Switch, World } from "./model";
 import { tracePaths } from "./paths";
+import { emptyPlan, planMembers, planProblems, type Part, type Plan } from "./plan";
 import { hasUnsavedEdits } from "./zoning";
 
 export type Check = { fail: string } & (
@@ -11,6 +12,7 @@ export type Check = { fail: string } & (
   | { type: "hostSeesLun"; host: string; lun: string; minPaths: number }
   | { type: "lunMapped"; lun: string; host: string }
   | { type: "portEnabled"; switch: string; port: number }
+  | { type: "plan"; part: Part; expect: Record<string, string[]> } // these rows are in the sheet, and nothing in this part is wrong
   | { type: "answer"; question: string; expect: string[] } // any one of these
 );
 
@@ -19,8 +21,8 @@ const sameSet = (a: string[], b: string[]): boolean =>
 
 const plain = (text: string): string => text.trim().toLowerCase().replace(/\s+/g, " ");
 
-/** Grades the state of the world, never the commands that led to it. The answer is used by "answer" checks only. */
-export function runCheck(world: World, check: Check, answer = ""): boolean {
+/** Grades the resulting state, never the commands that led to it. Only "answer" and "plan" checks use the last two. */
+export function runCheck(world: World, check: Check, answer = "", plan: Plan = emptyPlan()): boolean {
   const onSwitch = (test: (sw: Switch) => boolean): boolean =>
     "switch" in check && world.switches.some((s) => s.id === check.switch && test(s));
 
@@ -41,6 +43,13 @@ export function runCheck(world: World, check: Check, answer = ""): boolean {
       return world.arrays.some((a) => a.luns.some((l) => l.name === check.lun && l.mappedTo.includes(check.host)));
     case "portEnabled":
       return onSwitch((s) => s.ports.some((p) => p.index === check.port && p.enabled));
+    case "plan":
+      return (
+        planProblems(plan)[check.part].flat().length === 0 &&
+        Object.entries(check.expect).every(([name, members]) =>
+          plan[check.part].some((r) => r.name.trim() === name && sameSet(planMembers(r).map(plain), members.map(plain))),
+        )
+      );
     case "answer":
       return check.expect.some((e) => plain(e) === plain(answer));
   }
@@ -65,6 +74,8 @@ export function describe(check: Check): string {
       return `${check.lun} is mapped to ${check.host}.`;
     case "portEnabled":
       return `Port ${check.port} is enabled.`;
+    case "plan":
+      return `The planned ${check.part} are right.`;
     case "answer":
       return `Correct: ${check.expect[0]}.`;
   }

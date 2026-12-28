@@ -45,3 +45,7 @@
   meaning: A picture of what is connected to what.
 - words: [terminal]
   meaning: A window where you type commands and read the answers.
+- words: [multipath]
+  meaning: Software on a server that joins several paths to one LUN, so one path can fail without harm.
+- words: [virtual volume]
+  meaning: The name that HPE 3PAR and Primera use for a LUN.
