@@ -1,0 +1,78 @@
+import { FitAddon } from "@xterm/addon-fit";
+import { Terminal } from "@xterm/xterm";
+import "@xterm/xterm/css/xterm.css";
+import { useEffect, useRef, type RefObject } from "react";
+import { LineEditor } from "../cli/editor";
+import { fosCli } from "../cli/fos";
+import { Shell } from "../cli/shell";
+import type { World } from "../engine/model";
+
+interface Props {
+  id: string; // the switch this console is on
+  hidden: boolean;
+  world: RefObject<World>; // always the newest world, also between two lines of one paste
+  history: string[];
+  onRun(run: string | null, world: World): void;
+  onLeave(): void;
+}
+
+export function Console({ id, hidden, world, history, onRun, onLeave }: Props) {
+  const box = useRef<HTMLDivElement>(null);
+  const latest = useRef({ onRun, onLeave, history });
+  latest.current = { ...latest.current, onRun, onLeave };
+
+  useEffect(() => {
+    const term = new Terminal({
+      fontSize: 14,
+      fontFamily: 'ui-monospace, "Cascadia Mono", Consolas, Menlo, "DejaVu Sans Mono", monospace',
+      theme: { background: "#0C1519", foreground: "#D5E1E5", cursor: "#D5E1E5", selectionBackground: "#35505B" },
+      screenReaderMode: true,
+      cursorBlink: false,
+    });
+    const fit = new FitAddon();
+    term.loadAddon(fit);
+    term.open(box.current!);
+
+    const shell = new Shell(fosCli(id), latest.current.history);
+    const editor = new LineEditor({
+      columns: () => term.cols,
+      prompt: () => shell.prompt(world.current),
+      submit(line) {
+        const command = shell.asking || line.trim() === "" ? null : line.trim();
+        const result = shell.run(world.current, line);
+        world.current = result.world;
+        latest.current.onRun(command, result.world);
+        return result.output;
+      },
+      previous: () => shell.previous(),
+      next: () => shell.next(),
+      complete: (text) => shell.complete(text),
+      cancel: () => shell.cancel(),
+    });
+
+    term.attachCustomKeyEventHandler((e) => {
+      if (!(e.ctrlKey && e.shiftKey && e.key === "ArrowLeft")) return true;
+      e.preventDefault();
+      if (e.type === "keydown") latest.current.onLeave();
+      return false;
+    });
+    term.onData((data) => term.write(editor.input(data)));
+
+    // Size the terminal before the first prompt, and again whenever its box changes. A hidden box has no size.
+    const resize = () => { if (box.current?.clientWidth) fit.fit(); };
+    resize();
+    term.write(editor.draw());
+    const observer = new ResizeObserver(resize);
+    observer.observe(box.current!);
+    return () => {
+      observer.disconnect();
+      term.dispose();
+    };
+  }, [id, world]);
+
+  return (
+    <div role="tabpanel" id={`panel-${id}`} aria-labelledby={`tab-${id}`} className="console" hidden={hidden}>
+      <div ref={box} className="console-box" />
+    </div>
+  );
+}

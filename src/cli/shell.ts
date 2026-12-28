@@ -62,11 +62,19 @@ export function tokenize(line: string): { name: string; args: string[] } | null 
 
 /** One console: history and a pending question. The caller owns the world. */
 export class Shell {
-  private history: string[] = [];
-  private position = 0;
+  private readonly history: string[];
+  private position: number;
   private pending: Confirm | null = null;
 
-  constructor(private readonly cli: Cli) {}
+  constructor(private readonly cli: Cli, history: string[] = []) {
+    this.history = [...history];
+    this.position = history.length;
+  }
+
+  /** True while a yes/no question waits, so the next line is an answer and not a command. */
+  get asking(): boolean {
+    return this.pending !== null;
+  }
 
   prompt(world: World): string {
     return this.pending ? this.pending.question : this.cli.prompt(world);

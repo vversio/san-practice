@@ -1,0 +1,65 @@
+id: first-zone
+title: Zone a host to its storage
+track: Fabric basics
+difficulty: 1          # 1 beginner, 2 intermediate, 3 advanced
+minutes: 20
+mode: guided           # guided or challenge
+goal: Host esx01 can see LUN vmfs01 through fabric A.
+consoles: [fab-a]
+world:
+  switches:
+    - { id: fab-a, name: SWA, domain: 1, wwn: "10:00:00:00:aa:00:01:00", ports: 8, defaultZone: noaccess }
+  hosts:
+    - id: esx01
+      name: esx01
+      autoRescan: true
+      hbas: [{ wwpn: "10:00:00:00:c9:00:00:01", port: fab-a/0 }]
+  arrays:
+    - id: array01
+      name: array01
+      ports: [{ name: SPA0, wwpn: "50:00:00:00:aa:00:00:01", port: fab-a/4 }]
+      luns: [{ id: 0, name: vmfs01, sizeGb: 100, mappedTo: [esx01] }]
+steps:
+  - title: Name the two devices
+    text: |
+      A WWPN is hard to read, so give each one an alias.
+      Run `switchshow` to see which WWPN is on which port.
+      The host is on port 0 and the array is on port 4.
+
+      Create the aliases `esx01_hba0` and `array01_spa0`.
+    checks:
+      - { type: alias, switch: fab-a, name: esx01_hba0, wwn: "10:00:00:00:c9:00:00:01", fail: "esx01_hba0 is missing or points to the wrong WWPN. Look at port 0 again." }
+      - { type: alias, switch: fab-a, name: array01_spa0, wwn: "50:00:00:00:aa:00:00:01", fail: "array01_spa0 is missing or points to the wrong WWPN. Look at port 4 again." }
+    hint: 'The format is `alicreate "name", "wwpn"`.'
+    solution:
+      - { on: fab-a, run: 'alicreate "esx01_hba0", "10:00:00:00:c9:00:00:01"' }
+      - { on: fab-a, run: 'alicreate "array01_spa0", "50:00:00:00:aa:00:00:01"' }
+  - title: Put them in one zone
+    text: |
+      Devices can only talk if they share a zone.
+      Create the zone `z_esx01_array01` with both aliases,
+      then add it to a new config named `PROD_A`.
+    checks:
+      - { type: zone, switch: fab-a, name: z_esx01_array01, members: [esx01_hba0, array01_spa0], fail: "The zone needs exactly these two aliases." }
+      - { type: config, switch: fab-a, name: PROD_A, includes: [z_esx01_array01], fail: "PROD_A does not include the zone yet." }
+    hint: "Separate zone members with a semicolon."
+    solution:
+      - { on: fab-a, run: 'zonecreate "z_esx01_array01", "esx01_hba0; array01_spa0"' }
+      - { on: fab-a, run: 'cfgcreate "PROD_A", "z_esx01_array01"' }
+  - title: Turn it on
+    text: |
+      Look at the topology. The path is still blocked, because
+      the config is defined but not in effect.
+
+      Enable `PROD_A`, then check the topology again.
+    checks:
+      - { type: effective, switch: fab-a, name: PROD_A, fail: "PROD_A is not in effect. Saving a config does not enable it." }
+      - { type: hostSeesLun, host: esx01, lun: vmfs01, minPaths: 1, fail: "esx01 still cannot see vmfs01. Select the path in the topology to see what blocks it." }
+    hint: "One command enables a config and also saves it."
+    solution:
+      - { on: fab-a, run: 'cfgenable "PROD_A"' }
+      - { on: fab-a, run: "y" }
+learned:
+  - Devices can talk only when a zone in the active config holds both of their WWPNs.
+  - Creating or saving a config changes nothing for the host. Enabling it does.
+  - Aliases make zones readable, but the switch enforces the WWPNs behind them.

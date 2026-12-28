@@ -1,0 +1,82 @@
+id: read-a-switch
+title: Read a switch
+track: Fabric basics
+difficulty: 1
+minutes: 15
+mode: guided
+goal: Find out what is plugged into switch SWA, using two commands.
+consoles: [fab-a]
+world:
+  switches:
+    - { id: fab-a, name: SWA, domain: 3, wwn: "10:00:00:00:aa:00:03:00", ports: 8, disabledPorts: [6], defaultZone: noaccess }
+  hosts:
+    - id: esx01
+      name: esx01
+      autoRescan: true
+      hbas: [{ wwpn: "10:00:00:00:c9:00:01:01", port: fab-a/1 }]
+    - id: backup01
+      name: backup01
+      autoRescan: true
+      hbas: [{ wwpn: "10:00:00:00:c9:00:01:02", port: fab-a/6 }]
+  arrays:
+    - id: array01
+      name: array01
+      ports: [{ name: SPA0, wwpn: "50:00:00:00:aa:00:01:01", port: fab-a/5 }]
+      luns: [{ id: 0, name: vmfs01, sizeGb: 100, mappedTo: [esx01, backup01] }]
+steps:
+  - title: Find the switch's domain ID
+    text: |
+      Every switch in a fabric has its own number, called the domain ID.
+      It becomes the first part of each device's address, so you will meet it again.
+
+      Run `switchshow`. Read the lines above the port table.
+    checks:
+      - { type: answer, question: "What is the domain ID of this switch?", expect: 3, fail: "That is not the domain ID. Look for the switchDomain line near the top." }
+    hint: Each line above the table has a label, a colon and a value. You need the value of **switchDomain**.
+    solution:
+      - { on: fab-a, run: switchshow }
+  - title: Find devices by WWPN
+    text: |
+      A WWPN is the permanent name of one port on a host or a storage array.
+      Cables get moved, so trust the WWPN and not the label on the cable.
+
+      In the port table, a device that is online shows **F-Port** and then its WWPN.
+      Find these two:
+
+      - Host: `10:00:00:00:c9:00:01:01`
+      - Storage: `50:00:00:00:aa:00:01:01`
+    checks:
+      - { type: answer, question: "Which port number is the host on?", expect: 1, fail: "The host is on another port. Match its whole WWPN, then read the Port column." }
+      - { type: answer, question: "What is in the Address column for the storage?", expect: "030500", fail: "That is not the storage's address. Find the WWPN that starts with 50, then read the Address column." }
+    hint: Run `switchshow` again and compare the WWPNs at the end of each row. An address has six characters.
+    solution:
+      - { on: fab-a, run: switchshow }
+  - title: Tell empty from disabled
+    text: |
+      An empty port and a disabled port both show no device, but the fix is different.
+      One needs a cable. The other was switched off by someone.
+
+      An empty port has `--` in the Media column. A port with a transceiver has `id`.
+      A disabled port says **Disabled** at the end of its row.
+    checks:
+      - { type: answer, question: "Which port number is disabled?", expect: 6, fail: "That port is not disabled. Look at the last column of each row." }
+      - { type: answer, question: "What does the Media column show for that port?", expect: id, fail: "Read the Media column in the same row as the disabled port." }
+    hint: Only one row in `switchshow` ends with the word Disabled.
+    solution:
+      - { on: fab-a, run: switchshow }
+  - title: Ask who is logged in
+    text: |
+      When a device comes online, it logs in to the switch.
+      The name server keeps the list. If a device is not on it, zoning cannot help yet, because its link is down.
+
+      Run `nsshow`. Three devices have a cable to this switch.
+    checks:
+      - { type: answer, question: "How many entries does the name server have?", expect: [2, two], fail: "Read the last line that the name server prints." }
+      - { type: answer, question: "On which port is the device that is missing from the list?", expect: 6, fail: "Compare the list with the port table. Which port has a transceiver but no WWPN?" }
+    hint: The missing device is on a port you have already met in this lab.
+    solution:
+      - { on: fab-a, run: nsshow }
+learned:
+  - A WWPN names one port on a device, and it stays the same when the cable moves.
+  - An empty port and a disabled port look alike at first, but need different fixes.
+  - A device must appear in the name server before zoning can do anything for it.

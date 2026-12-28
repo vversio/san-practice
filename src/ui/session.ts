@@ -1,0 +1,123 @@
+import { describe, runCheck } from "../engine/checks";
+import type { World } from "../engine/model";
+import type { Lab } from "../labs/load";
+
+export interface Result {
+  ok: boolean;
+  text: string;
+}
+
+/** Everything about one learner in one lab. Saved in the browser as it is. */
+export interface Session {
+  step: number;
+  world: World;
+  passed: boolean[]; // per step
+  failures: number[]; // failed checks per step
+  results: Result[];
+  answers: Record<string, string>; // key is "step/check"
+  commands: { on: string; run: string }[];
+  finished: boolean; // the summary is showing
+  done: boolean; // finished at least once, survives a reset
+}
+
+export type Action =
+  | { type: "ran"; on: string; run: string | null; world: World } // run is null for an answer to a question
+  | { type: "answer"; key: string; value: string }
+  | { type: "check" }
+  | { type: "previous" }
+  | { type: "next" }
+  | { type: "reset" };
+
+export function newSession(lab: Lab): Session {
+  return {
+    step: 0,
+    world: lab.world,
+    passed: lab.steps.map(() => false),
+    failures: lab.steps.map(() => 0),
+    results: [],
+    answers: {},
+    commands: [],
+    finished: false,
+    done: false,
+  };
+}
+
+export const answerKey = (step: number, check: number): string => `${step}/${check}`;
+
+export const isStarted = (s: Session): boolean =>
+  s.commands.length > 0 || s.results.length > 0 || Object.keys(s.answers).length > 0 || s.passed.includes(true);
+
+export const reducer = (lab: Lab) => (s: Session, action: Action): Session => {
+  switch (action.type) {
+    case "ran":
+      return {
+        ...s,
+        world: action.world,
+        commands: action.run === null ? s.commands : [...s.commands, { on: action.on, run: action.run }],
+      };
+    case "answer":
+      return { ...s, answers: { ...s.answers, [action.key]: action.value } };
+    case "check": {
+      const results = lab.steps[s.step]!.checks.map((check, i) => {
+        const ok = runCheck(s.world, check, s.answers[answerKey(s.step, i)]);
+        return { ok, text: ok ? describe(check) : check.fail };
+      });
+      const ok = results.every((r) => r.ok);
+      return {
+        ...s,
+        results,
+        passed: s.passed.with(s.step, ok),
+        failures: ok ? s.failures : s.failures.with(s.step, s.failures[s.step]! + 1),
+      };
+    }
+    case "previous":
+      return s.finished ? { ...s, finished: false } : { ...s, step: Math.max(0, s.step - 1), results: [] };
+    case "next":
+      if (!s.passed[s.step]) return s;
+      if (s.step === lab.steps.length - 1) return { ...s, finished: true, done: true, results: [] };
+      return { ...s, step: s.step + 1, results: [] };
+    case "reset":
+      return { ...newSession(lab), done: s.done };
+  }
+};
+
+interface Stored {
+  lab: string; // the lab as it was, so progress in a lab that has since changed is dropped
+  at: number;
+  session: Session;
+}
+
+const key = (lab: Lab): string => `san-lab/${lab.id}`;
+const fingerprint = (lab: Lab): string => JSON.stringify([lab.world, lab.steps.map((s) => s.checks)]);
+
+function read(lab: Lab): Stored | null {
+  try {
+    const stored = JSON.parse(localStorage.getItem(key(lab)) ?? "null") as Stored | null;
+    return stored?.lab === fingerprint(lab) ? stored : null;
+  } catch {
+    return null; // storage is blocked or damaged, so start fresh
+  }
+}
+
+export const loadSession = (lab: Lab): Session => read(lab)?.session ?? newSession(lab);
+
+export function saveSession(lab: Lab, session: Session): void {
+  try {
+    if (!isStarted(session) && !session.done) localStorage.removeItem(key(lab));
+    else localStorage.setItem(key(lab), JSON.stringify({ lab: fingerprint(lab), at: Date.now(), session } satisfies Stored));
+  } catch {
+    // Storage is full or blocked. The lab still works, but will not be restored.
+  }
+}
+
+export interface Progress {
+  status: string;
+  openedAt: number | null; // set only while the lab is unfinished
+}
+
+export function progress(lab: Lab): Progress {
+  const stored = read(lab);
+  if (!stored) return { status: "Not started", openedAt: null };
+  if (stored.session.done) return { status: "Done", openedAt: null };
+  return { status: `Step ${stored.session.step + 1} of ${lab.steps.length}`, openedAt: stored.at };
+}
