@@ -23,4 +23,6 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm audit --omit=dev --audit-level=high
       - run: npx playwright install --with-deps chromium
-      - run: npm run gate
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run e2e -- --reporter=github,list
