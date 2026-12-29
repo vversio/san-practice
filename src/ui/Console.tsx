@@ -59,7 +59,8 @@ export function Console({ id, cli, hidden, world, history, screen, onRun, onLeav
       if (e.type === "keydown") latest.current.onLeave();
       return false;
     });
-    term.onData((data) => term.write(editor.input(data)));
+    // A resize just before the output can leave the view scrolled up, so go to the newest line after each input.
+    term.onData((data) => term.write(editor.input(data), () => term.scrollToBottom()));
 
     // Size the terminal before the first prompt, and again whenever its box changes. A hidden box has no size.
     const resize = () => { if (box.current?.clientWidth) fit.fit(); };
