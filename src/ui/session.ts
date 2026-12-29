@@ -23,7 +23,9 @@ export interface Session {
   recording: keyof Logs | null;
   reached: number; // the furthest step so far, so an event happens only once
   finished: boolean; // the summary is showing
-  done: boolean; // finished at least once, survives a reset
+  done: boolean; // finished at least once, survives a reset and a change to the lab
+  screens: Record<string, string>; // what each terminal showed, so a reload can show it again
+  restarted: boolean; // the lab changed since it was started, so it had to begin again
 }
 
 export type Action =
@@ -51,8 +53,13 @@ export function newSession(lab: Lab): Session {
     reached: 0,
     finished: false,
     done: false,
+    screens: {},
+    restarted: false,
   };
 }
+
+// Browsers give a site about 5 MB for everything it saves.
+const SCREEN_LIMIT = 20_000;
 
 export const answerKey = (step: number, check: number): string => `${step}/${check}`;
 
@@ -76,6 +83,7 @@ export const reducer = (lab: Lab) => (s: Session, action: Action): Session => {
         world: action.world,
         commands: action.run === null ? s.commands : [...s.commands, { on: action.on, run: action.run }],
         logs: s.recording && action.shown ? { ...s.logs, [s.recording]: s.logs[s.recording] + action.shown } : s.logs,
+        screens: action.shown ? { ...s.screens, [action.on]: ((s.screens[action.on] ?? "") + action.shown).slice(-SCREEN_LIMIT) } : s.screens,
       };
     case "record":
       // A new recording starts empty, so a step that was passed with the old one has to be checked again.
@@ -113,7 +121,7 @@ export const reducer = (lab: Lab) => (s: Session, action: Action): Session => {
 };
 
 interface Stored {
-  lab: string; // the lab as it was, so progress in a lab that has since changed is dropped
+  lab: string; // the lab as it was, because old progress may not fit a lab that has since changed
   at: number;
   session: Session;
 }
@@ -124,7 +132,9 @@ const fingerprint = (lab: Lab): string => JSON.stringify([lab.world, lab.steps.m
 function read(lab: Lab): Stored | null {
   try {
     const stored = JSON.parse(localStorage.getItem(key(lab)) ?? "null") as Stored | null;
-    return stored?.lab === fingerprint(lab) ? stored : null;
+    if (!stored?.session) return null;
+    if (stored.lab === fingerprint(lab)) return stored;
+    return { ...stored, session: { ...newSession(lab), done: stored.session.done === true, restarted: true } };
   } catch {
     return null; // storage is blocked or damaged, so start fresh
   }
@@ -132,12 +142,14 @@ function read(lab: Lab): Stored | null {
 
 export const loadSession = (lab: Lab): Session => ({ ...newSession(lab), ...read(lab)?.session }); // fills in anything an older version did not save
 
-export function saveSession(lab: Lab, session: Session): void {
+/** Returns false when the browser did not save it. */
+export function saveSession(lab: Lab, session: Session): boolean {
   try {
     if (!isStarted(session) && !session.done) localStorage.removeItem(key(lab));
     else localStorage.setItem(key(lab), JSON.stringify({ lab: fingerprint(lab), at: Date.now(), session } satisfies Stored));
+    return true;
   } catch {
-    // Storage is full or blocked. The lab still works, but will not be restored.
+    return false; // storage is full or blocked
   }
 }
 
@@ -150,5 +162,6 @@ export function progress(lab: Lab): Progress {
   const stored = read(lab);
   if (!stored) return { status: "Not started", openedAt: null };
   if (stored.session.done) return { status: "Done", openedAt: null };
+  if (stored.session.restarted && !isStarted(stored.session)) return { status: "Updated", openedAt: null };
   return { status: `Step ${stored.session.step + 1} of ${lab.steps.length}`, openedAt: stored.at };
 }

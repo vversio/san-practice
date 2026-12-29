@@ -9,7 +9,7 @@ import { LogPanel } from "./LogPanel";
 import { PlanSheet } from "./PlanSheet";
 import { CopyButton, Prose } from "./Prose";
 import { Link } from "./router";
-import { answerKey, isAfterEvent, loadSession, reducer, saveSession } from "./session";
+import { answerKey, isAfterEvent, isStarted, loadSession, reducer, saveSession } from "./session";
 import { Tabs } from "./Tabs";
 import { Topology } from "./Topology";
 
@@ -23,13 +23,14 @@ export default function LabPage({ lab }: { lab: Lab }) {
   const [consoleId, setConsole] = useState(lab.consoles[0]!);
   const [split, setSplit] = useState(38);
   const [topologyOpen, setTopologyOpen] = useState(true);
+  const [unsaved, setUnsaved] = useState(false);
   const world = useRef(session.world);
   const heading = useRef<HTMLHeadingElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const resetDialog = useRef<HTMLDialogElement>(null);
 
   useEffect(() => { document.title = `${lab.title} - SAN practice lab`; }, [lab]);
-  useEffect(() => saveSession(lab, session), [lab, session]);
+  useEffect(() => setUnsaved(!saveSession(lab, session)), [lab, session]);
 
   const { step: at, finished, results } = session;
   const step = lab.steps[at]!;
@@ -89,6 +90,14 @@ export default function LabPage({ lab }: { lab: Lab }) {
       />
 
       <section id="panel-guide" className="guide" aria-label="Guide">
+        <div role="status">
+          {unsaved && (
+            <p className="read-first"><strong>Your progress is not being saved.</strong> This browser blocks or has run out of storage for this site. You can go on, but a reload starts the lab again.</p>
+          )}
+          {session.restarted && !isStarted(session) && (
+            <p className="read-first"><strong>This lab has been updated.</strong> Your earlier steps no longer fit, so it starts from the beginning.</p>
+          )}
+        </div>
         <ol className="markers" aria-label="Steps">
           {lab.steps.map((s, i) => (
             <li key={i} aria-current={i === at && !finished ? "step" : undefined} className={session.passed[i] ? "passed" : ""}>
@@ -184,6 +193,7 @@ export default function LabPage({ lab }: { lab: Lab }) {
             key={`${id} ${round}`} id={id} hidden={id !== consoleId} world={world}
             cli={lab.world.hosts.some((h) => h.id === id) ? hostCli : fosCli}
             history={session.commands.filter((c) => c.on === id).map((c) => c.run)}
+            screen={session.screens[id] ?? ""}
             onRun={(run, next, shown) => dispatch({ type: "ran", on: id, run, world: next, shown })}
             onLeave={toGuide}
           />

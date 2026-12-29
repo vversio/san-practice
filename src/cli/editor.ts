@@ -9,7 +9,7 @@ export interface EditorHost {
   cancel(): void;
 }
 
-const crlf = (text: string): string => text.replace(/\r?\n/g, "\r\n");
+export const crlf = (text: string): string => text.replace(/\r?\n/g, "\r\n");
 
 /** The line being typed. Takes raw terminal input and returns what to write back to the screen. */
 export class LineEditor {

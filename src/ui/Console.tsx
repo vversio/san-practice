@@ -2,7 +2,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useEffect, useRef, type RefObject } from "react";
-import { LineEditor } from "../cli/editor";
+import { crlf, LineEditor } from "../cli/editor";
 import { Shell, type Cli } from "../cli/shell";
 import type { World } from "../engine/model";
 
@@ -12,13 +12,14 @@ interface Props {
   hidden: boolean;
   world: RefObject<World>; // always the newest world, also between two lines of one paste
   history: string[];
+  screen: string; // what it showed before the page was reloaded
   onRun(run: string | null, world: World, shown: string): void; // shown is what a session log would keep
   onLeave(): void;
 }
 
-export function Console({ id, cli, hidden, world, history, onRun, onLeave }: Props) {
+export function Console({ id, cli, hidden, world, history, screen, onRun, onLeave }: Props) {
   const box = useRef<HTMLDivElement>(null);
-  const latest = useRef({ onRun, onLeave, history });
+  const latest = useRef({ onRun, onLeave, history, screen });
   latest.current = { ...latest.current, onRun, onLeave };
 
   useEffect(() => {
@@ -63,7 +64,7 @@ export function Console({ id, cli, hidden, world, history, onRun, onLeave }: Pro
     // Size the terminal before the first prompt, and again whenever its box changes. A hidden box has no size.
     const resize = () => { if (box.current?.clientWidth) fit.fit(); };
     resize();
-    term.write(editor.draw());
+    term.write(crlf(latest.current.screen) + editor.draw());
     const observer = new ResizeObserver(resize);
     observer.observe(box.current!);
     return () => {

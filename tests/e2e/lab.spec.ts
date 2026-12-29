@@ -294,6 +294,48 @@ test("Lab 1 takes answers, and Enter checks them", async ({ page }) => {
   await expect(page.locator(".results .ok")).toHaveCount(1);
 });
 
+test("a reload brings back the terminal text", async ({ page }) => {
+  await page.goto("/lab/first-zone");
+  await type(page, ["nsshow"]);
+  await expect(screen(page)).toContainText("Local Name Server has");
+  await page.reload();
+  await expect(screen(page)).toContainText("Local Name Server has");
+  await type(page, ["help"]);
+  await expect(screen(page)).toContainText("cfgtransabort");
+});
+
+test("a lab that changed starts again, says so, and stays Done", async ({ page }) => {
+  const change = (done: boolean) => page.evaluate((done) => {
+    const saved = JSON.parse(localStorage.getItem("san-lab/first-zone")!);
+    localStorage.setItem("san-lab/first-zone", JSON.stringify({ ...saved, lab: "an older version", session: { ...saved.session, done } }));
+  }, done);
+  const row = page.getByRole("link", { name: /Zone a host to its storage/ });
+  for (const done of [false, true]) {
+    await page.goto("/lab/first-zone");
+    await type(page, ["switchshow"]);
+    await expect(screen(page)).toContainText("switchBeacon");
+    await change(done);
+    await page.goto("/");
+    await expect(row).toContainText(done ? "Done" : "Updated");
+    await row.click();
+    await expect(page.getByText("This lab has been updated.")).toBeVisible();
+    await expect(screen(page)).not.toContainText("switchBeacon");
+    await page.goto("/");
+    await expect(row).toContainText(done ? "Done" : "Not started");
+  }
+});
+
+test("says so when the browser does not save progress", async ({ page }) => {
+  await page.addInitScript(() => {
+    Storage.prototype.setItem = () => { throw new DOMException("full", "QuotaExceededError"); };
+  });
+  await page.goto("/lab/first-zone");
+  await expect(page.getByText("Your progress is not being saved.")).toHaveCount(0);
+  await type(page, ["switchshow"]);
+  await expect(page.getByText("Your progress is not being saved.")).toBeVisible();
+  await expect(screen(page)).toContainText("switchBeacon");
+});
+
 test("works offline after the first load of the catalog", async ({ page, context }) => {
   await page.goto("/");
   await page.evaluate(async () => {
