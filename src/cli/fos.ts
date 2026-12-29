@@ -196,9 +196,9 @@ function showAll(sw: Switch, z: Zoning): string {
 
 /** Name patterns: ? is one character, * is any text, [a-f] is a range. Returns null for a malformed range. */
 function pattern(text: string): RegExp | null {
-  const source = text.replace(/\[[^\]]*\]|[^]/g, (part) => {
+  const source = text.replace(/\[[^\]]*\]|\*+|[^]/g, (part) => {
     if (part === "?") return ".";
-    if (part === "*") return ".*";
+    if (part[0] === "*") return ".*"; // many in a row mean the same as one, but would freeze the page
     return part.length > 1 ? part : part.replace(/[\\^$.|+(){}[\]]/, "\\$&");
   });
   try {

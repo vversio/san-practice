@@ -276,3 +276,12 @@ test("help, history and completion", () => {
   expect(c.shell.next()).toBe("cfgenable X");
   expect(c.shell.next()).toBe("");
 });
+
+test("a pattern full of stars cannot freeze the page", () => {
+  const c = console();
+  c.run(`alicreate "${"a".repeat(64)}", "10:00:00:00:c9:00:00:01"`);
+  const start = performance.now();
+  expect(c.run(`alishow "${"*".repeat(40)}x"`)).toMatch(/^lab: no alias matches/);
+  expect(c.run(`alishow "a${"*".repeat(40)}"`)).toContain("aaaa");
+  expect(performance.now() - start).toBeLessThan(500);
+});

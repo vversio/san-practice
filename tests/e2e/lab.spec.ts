@@ -336,6 +336,26 @@ test("says so when the browser does not save progress", async ({ page }) => {
   await expect(screen(page)).toContainText("switchBeacon");
 });
 
+test("every kind of page works under the security headers", async ({ page }) => {
+  const blocked: string[] = [];
+  page.on("console", (m) => { if (/Content Security Policy|Content-Security-Policy/i.test(m.text())) blocked.push(m.text()); });
+  const response = await page.goto("/");
+  expect(response!.headers()["content-security-policy"]).toContain("script-src 'self'");
+  for (const path of ["/lessons", "/lesson/start-here", "/lab/plan-zoning", "/lab/create-a-lun", "/lab/first-zone"]) await page.goto(path);
+  await type(page, ["switchshow"]);
+  await expect(screen(page)).toContainText("switchBeacon");
+  expect(blocked).toEqual([]);
+
+  // Injected code does not run.
+  await page.evaluate(() => {
+    const s = document.createElement("script");
+    s.textContent = "window.injected = true";
+    document.head.append(s);
+  });
+  expect(await page.evaluate(() => "injected" in window)).toBe(false);
+  await expect.poll(() => blocked.length).toBeGreaterThan(0);
+});
+
 test("works offline after the first load of the catalog", async ({ page, context }) => {
   await page.goto("/");
   await page.evaluate(async () => {

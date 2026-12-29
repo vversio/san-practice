@@ -1,5 +1,7 @@
 # SAN practice lab
 
+**Try it: https://san-practice.vercel.app**
+
 Learn storage networking by doing it, in your browser. Type commands on a simulated Brocade-style switch, zone servers to their storage, find a bad port and check a switch after a migration. No equipment and no account needed.
 
 It starts from zero: the first lesson, "From NAS to SAN", explains every part in plain words.
@@ -43,5 +45,9 @@ To run all the tests, install the test browser once with `npx playwright install
 ## Good to know
 
 This is a learning simulator, not a copy of any vendor's software. Check commands against your vendor's guide before you use them on real equipment. All names and addresses in the labs are invented. The project is not connected to Brocade, Broadcom, Cisco, HPE, Synology or PuTTY.
+
+## License
+
+[MIT](LICENSE): you may use, change and share this, also commercially, as long as you keep the license text. To help improve it, read [CONTRIBUTING.md](CONTRIBUTING.md).
 
 [NOTICES.md](NOTICES.md) lists the sources of the command output, and what could not be confirmed.

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import react from "@vitejs/plugin-react";
 import { parse } from "yaml";
 import type { Plugin } from "vite";
@@ -15,13 +16,18 @@ const content: Plugin = {
   },
 };
 
+// The preview sends the same security headers as the live site, so the browser tests run under them.
+const { headers } = JSON.parse(readFileSync(new URL("vercel.json", import.meta.url), "utf8")) as {
+  headers: { headers: { key: string; value: string }[] }[];
+};
+
 /** After the first load the app works offline: a service worker stores every built file. */
 const offline: Plugin = {
   name: "offline",
   apply: "build",
   enforce: "post",
   generateBundle(_options, bundle) {
-    const files = ["/", ...Object.keys(bundle).filter((f) => !f.endsWith(".html")).map((f) => `/${f}`)];
+    const files = ["/", ...Object.keys(bundle).filter((f) => !/\.(html|md)$/.test(f)).map((f) => `/${f}`)];
     const page = bundle["index.html"];
     const version = createHash("sha256")
       .update(JSON.stringify([files, page?.type === "asset" ? String(page.source) : ""]))
@@ -49,5 +55,7 @@ self.addEventListener("fetch", (e) => {
 
 export default defineConfig({
   plugins: [react(), content, offline],
+  build: { license: { fileName: "licenses.md" } }, // the packages in the build ask for their notices to be kept
+  preview: { headers: Object.fromEntries(headers[0]!.headers.map((h) => [h.key, h.value])) },
   test: { include: ["tests/*.test.ts"] },
 });
